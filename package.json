@@ -1,0 +1,26 @@
+{
+  "name": "mbu-data-science-lab",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Data Science Laboratory portal for Mohan Babu University",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 4173",
+    "lint": "echo \"no linter configured\""
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.45.4",
+    "prismjs": "^1.29.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.26.2"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.1",
+    "axe-core": "^4.10.2",
+    "playwright": "^1.47.2",
+    "vite": "^5.4.8"
+  }
+}

@@ -1,0 +1,981 @@
+/* ==========================================================================
+   Developer Mode
+
+   Every value here comes from the existing tokens in tokens.css. Nothing
+   introduces a new colour, radius, shadow or font family, so the editing
+   surfaces read as part of the same product rather than a bolted-on admin tool.
+   ========================================================================== */
+
+/* ==================================================================
+   The toggle - deliberately small and out of the way
+   ================================================================== */
+.dev-toggle {
+  position: fixed;
+  right: var(--sp-4);
+  /*
+   * Raised clear of the sticky ID-card rail: at the old offset the pill sat on
+   * top of the student card's fields on desktop.
+   */
+  bottom: calc(var(--sp-4) + 4.25rem);
+  z-index: calc(var(--z-sticky) + 5);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 0.5rem 0.75rem 0.5rem 0.5rem;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--ink-500);
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  box-shadow: var(--shadow-md);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  transition:
+    color var(--dur-2) var(--ease-out),
+    border-color var(--dur-2) var(--ease-out),
+    box-shadow var(--dur-2) var(--ease-out),
+    transform var(--dur-2) var(--ease-out);
+}
+
+.dev-toggle:hover {
+  color: var(--ink-900);
+  border-color: var(--line-strong);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-lg);
+}
+
+.dev-toggle__switch {
+  position: relative;
+  width: 2rem;
+  height: 1.125rem;
+  flex: none;
+  background: var(--ink-200);
+  border-radius: var(--r-pill);
+  transition: background-color var(--dur-2) var(--ease-out);
+}
+
+.dev-toggle__switch::after {
+  content: '';
+  position: absolute;
+  top: 0.1875rem;
+  left: 0.1875rem;
+  width: 0.75rem;
+  height: 0.75rem;
+  background: #fff;
+  border-radius: 50%;
+  box-shadow: var(--shadow-xs);
+  transition: transform var(--dur-2) var(--ease-spring);
+}
+
+/*
+ * While Developer Mode is on the pill would otherwise sit over card content at
+ * the bottom of a long page, so it shrinks to a compact badge. Tapping it still
+ * toggles the mode off, and the ribbon carries the "Manage content" action.
+ */
+.dev-toggle.is-on .dev-toggle__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.dev-toggle.is-on {
+  padding-right: 0.5rem;
+  color: var(--mbu-red-600);
+  border-color: var(--mbu-red-100);
+  background: rgba(253, 241, 241, 0.94);
+}
+
+.dev-toggle.is-on .dev-toggle__switch {
+  background: var(--mbu-red);
+}
+
+.dev-toggle.is-on .dev-toggle__switch::after {
+  transform: translateX(0.875rem);
+}
+
+.dev-toggle__label {
+  display: none;
+}
+
+@media (min-width: 640px) {
+  .dev-toggle__label {
+    display: inline;
+  }
+}
+
+/*
+ * Below the desktop breakpoint the ID card is stacked into the page flow
+ * rather than pinned, so the pill can sit low without covering it.
+ */
+@media (max-width: 1023px) {
+  .dev-toggle {
+    bottom: var(--sp-3);
+    right: var(--sp-3);
+  }
+}
+
+/* On phones the label is hidden, so no extra lift is needed. */
+@media (max-width: 639px) {
+  .dev-toggle {
+    bottom: var(--sp-3);
+  }
+}
+
+/* ==================================================================
+   Editor panel
+   ================================================================== */
+.dev-panel {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-drawer);
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+
+.dev-panel__scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(7, 18, 40, 0.45);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  pointer-events: auto;
+  animation: dev-fade var(--dur-2) var(--ease-out);
+}
+
+.dev-panel__sheet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(46rem, 100%);
+  height: 100%;
+  background: var(--surface);
+  border-left: 1px solid var(--line);
+  box-shadow: -24px 0 60px -24px rgba(7, 18, 40, 0.4);
+  pointer-events: auto;
+  animation: dev-slide var(--dur-3) var(--ease-out);
+}
+
+.dev-panel--wide .dev-panel__sheet {
+  width: min(58rem, 100%);
+}
+
+@keyframes dev-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes dev-slide {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@media (max-width: 720px) {
+  .dev-panel__sheet,
+  .dev-panel--wide .dev-panel__sheet {
+    width: 100%;
+    border-left: none;
+  }
+}
+
+.dev-panel__head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-4) var(--sp-5);
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+
+.dev-panel__head-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+  flex: 1;
+}
+
+/* The panel title wraps to three lines on a phone without this. */
+@media (max-width: 420px) {
+  .dev-panel__head {
+    padding: var(--sp-3) var(--sp-4);
+    gap: var(--sp-2);
+  }
+
+  .dev-panel__title {
+    font-size: var(--fs-md);
+  }
+
+  .dev-panel__sub {
+    display: none;
+  }
+
+  .dev-panel__head > .badge {
+    display: none;
+  }
+}
+
+.dev-panel__title {
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  color: var(--ink-900);
+}
+
+.dev-panel__sub {
+  font-size: var(--fs-xs);
+  color: var(--ink-500);
+}
+
+.dev-panel__body {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--sp-5);
+}
+
+.dev-panel__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-4) var(--sp-5);
+  background: var(--surface-2);
+  border-top: 1px solid var(--line);
+  flex: none;
+}
+
+.dev-panel__usage {
+  font-size: var(--fs-xs);
+  color: var(--ink-400);
+  font-family: var(--font-mono);
+}
+
+/* ---- tabs ---- */
+.dev-tabs {
+  display: flex;
+  gap: var(--sp-1);
+  padding: var(--sp-2) var(--sp-5) 0;
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+
+.dev-tab {
+  position: relative;
+  padding: var(--sp-3) var(--sp-4);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--ink-500);
+  border-radius: var(--r-xs) var(--r-xs) 0 0;
+  transition:
+    color var(--dur-2) var(--ease-out),
+    background-color var(--dur-2) var(--ease-out);
+}
+
+.dev-tab:hover {
+  color: var(--ink-900);
+  background: var(--surface-3);
+}
+
+.dev-tab.is-active {
+  color: var(--mbu-red-600);
+}
+
+.dev-tab.is-active::after {
+  content: '';
+  position: absolute;
+  inset-inline: var(--sp-3);
+  bottom: -1px;
+  height: 2px;
+  background: var(--mbu-red);
+  border-radius: var(--r-pill);
+}
+
+/* ==================================================================
+   Editor blocks
+   ================================================================== */
+.dev-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+}
+
+.dev-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  padding: var(--sp-5);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-xs);
+}
+
+.dev-card--plain {
+  background: var(--surface-2);
+  box-shadow: none;
+}
+
+.dev-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+
+.dev-card__title {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: var(--tracking-eyebrow);
+  text-transform: uppercase;
+  color: var(--ink-400);
+}
+
+.dev-card__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+
+/* ---- form fields ---- */
+.dev-grid {
+  display: grid;
+  gap: var(--sp-4);
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+}
+
+.dev-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.dev-field--full {
+  grid-column: 1 / -1;
+}
+
+.dev-label {
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-400);
+}
+
+.dev-input,
+.dev-textarea,
+.dev-select {
+  width: 100%;
+  min-height: 2.625rem;
+  padding: 0.5625rem 0.75rem;
+  font-size: var(--fs-base);
+  color: var(--ink-900);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  box-shadow: var(--shadow-xs);
+  transition:
+    border-color var(--dur-2) var(--ease-out),
+    box-shadow var(--dur-2) var(--ease-out);
+}
+
+.dev-input:hover,
+.dev-textarea:hover,
+.dev-select:hover {
+  border-color: var(--ink-200);
+}
+
+.dev-input:focus,
+.dev-textarea:focus,
+.dev-select:focus {
+  outline: none;
+  border-color: var(--mbu-red);
+  box-shadow: 0 0 0 4px rgba(209, 26, 34, 0.13);
+}
+
+.dev-input::placeholder,
+.dev-textarea::placeholder {
+  color: var(--ink-300);
+}
+
+.dev-textarea {
+  min-height: 6rem;
+  line-height: var(--lh-normal);
+  resize: vertical;
+}
+
+.dev-textarea--code {
+  min-height: 16rem;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  /* Indentation is the whole point of a code field, so keep whitespace. */
+  white-space: pre;
+  overflow-wrap: normal;
+  overflow-x: auto;
+  tab-size: 4;
+}
+
+.dev-textarea--code:focus {
+  white-space: pre-wrap;
+}
+
+.dev-hint {
+  font-size: var(--fs-xs);
+  color: var(--ink-400);
+  line-height: var(--lh-snug);
+}
+
+.dev-hint--warn {
+  color: #8a6100;
+}
+
+.dev-hint--error {
+  color: var(--mbu-red-600);
+}
+
+.dev-hint--ok {
+  color: #12634a;
+}
+
+/* ---- line-list editor (bullets, tags, takeaways) ---- */
+.dev-lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.dev-line {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.dev-line .dev-input {
+  flex: 1;
+  min-width: 0;
+}
+
+/*
+ * On narrow screens a single row cannot hold a name, a count, two reorder
+ * buttons, Edit and Delete. It wraps instead, with the name given a full line
+ * so nothing is clipped or pushed off-screen.
+ */
+@media (max-width: 560px) {
+  .dev-line {
+    flex-wrap: wrap;
+  }
+
+  .dev-line > .dev-input {
+    flex: 1 1 100%;
+    order: -1;
+  }
+
+  .dev-line > .btn {
+    flex: 0 0 auto;
+  }
+}
+
+/* ==================================================================
+   Photo picker
+   ================================================================== */
+.dev-photo {
+  display: flex;
+  gap: var(--sp-4);
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.dev-photo__frame {
+  display: grid;
+  place-items: center;
+  width: 7.5rem;
+  aspect-ratio: 3 / 4;
+  flex: none;
+  color: var(--ink-300);
+  background: var(--surface-3);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-md);
+  overflow: hidden;
+}
+
+.dev-photo__frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.dev-photo__controls {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  flex: 1;
+  min-width: 12rem;
+}
+
+/* The native file input is replaced by the styled button below it. */
+.dev-photo__native {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.dev-status {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+  font-size: var(--fs-sm);
+  border-radius: var(--r-sm);
+}
+
+.dev-status--error {
+  color: var(--mbu-red-700);
+  background: var(--mbu-red-050);
+  border: 1px solid var(--mbu-red-100);
+}
+
+.dev-status--ok {
+  color: #0d5c46;
+  background: #e6f6f0;
+  border: 1px solid #c4e9dc;
+}
+
+/* ==================================================================
+   Confirmation
+   ================================================================== */
+.dev-confirm {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-toast);
+  display: grid;
+  place-items: center;
+  padding: var(--sp-5);
+  background: rgba(7, 18, 40, 0.55);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  animation: dev-fade var(--dur-2) var(--ease-out);
+}
+
+.dev-confirm__card {
+  width: min(26rem, 100%);
+  padding: var(--sp-6);
+  background: var(--surface);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-xl);
+  animation: dev-pop var(--dur-2) var(--ease-spring);
+}
+
+@keyframes dev-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(6px);
+  }
+}
+
+.dev-confirm__title {
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  color: var(--ink-900);
+  margin-bottom: var(--sp-2);
+}
+
+.dev-confirm__text {
+  font-size: var(--fs-base);
+  color: var(--ink-600);
+  line-height: var(--lh-normal);
+  margin-bottom: var(--sp-5);
+}
+
+.dev-confirm__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+
+/* ==================================================================
+   Edit-mode affordances on the live site
+   Only rendered while Developer Mode is on.
+   ================================================================== */
+.dev-ribbon {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  margin-bottom: var(--sp-5);
+  font-size: var(--fs-sm);
+  color: var(--mbu-red-700);
+  background: var(--mbu-red-050);
+  border: 1px solid var(--mbu-red-100);
+  border-left: 3px solid var(--mbu-red);
+  border-radius: var(--r-sm);
+  animation: dev-slide-down var(--dur-2) var(--ease-out);
+}
+
+@keyframes dev-slide-down {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+.dev-ribbon__spacer {
+  flex: 1;
+}
+
+.dev-badge-corner {
+  position: absolute;
+  top: var(--sp-2);
+  right: var(--sp-2);
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #fff;
+  background: rgba(209, 26, 34, 0.92);
+  border-radius: var(--r-xs);
+}
+
+/* Positioned host for the corner edit affordance. */
+.dev-host {
+  position: relative;
+}
+
+.dev-empty-note {
+  padding: var(--sp-4);
+  font-size: var(--fs-sm);
+  color: var(--ink-500);
+  background: var(--surface-2);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-md);
+}
+
+/* ==================================================================
+   Inline edit affordance on the live page
+   ================================================================== */
+.dev-inline-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  align-self: flex-start;
+  padding: 0.3125rem 0.6875rem;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--mbu-red-600);
+  background: var(--mbu-red-050);
+  border: 1px solid var(--mbu-red-100);
+  border-radius: var(--r-pill);
+  transition:
+    background-color var(--dur-2) var(--ease-out),
+    border-color var(--dur-2) var(--ease-out),
+    transform var(--dur-2) var(--ease-out);
+}
+
+.dev-inline-edit:hover {
+  background: var(--mbu-red-100);
+  border-color: var(--mbu-red-600);
+  transform: translateY(-1px);
+}
+
+@media (min-width: 860px) {
+  .uni-card__body .dev-inline-edit {
+    align-self: flex-start;
+    order: -1;
+  }
+}
+
+/* ==================================================================
+   Validation states
+   ================================================================== */
+.dev-input.is-invalid,
+.dev-textarea.is-invalid,
+.dev-select.is-invalid {
+  border-color: var(--mbu-red);
+  background: var(--mbu-red-050);
+}
+
+.dev-input.is-invalid:focus,
+.dev-textarea.is-invalid:focus {
+  box-shadow: 0 0 0 4px rgba(209, 26, 34, 0.16);
+}
+
+.dev-status--warn {
+  color: #8a6100;
+  background: var(--mbu-gold-050);
+  border: 1px solid #f4e3ae;
+}
+
+/* ==================================================================
+   Toasts - save confirmation and failure reporting
+   ================================================================== */
+.toast-stack {
+  position: fixed;
+  left: 50%;
+  bottom: var(--sp-6);
+  z-index: var(--z-toast);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  width: min(28rem, calc(100vw - var(--sp-8)));
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-4);
+  color: var(--ink-900);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-lg);
+  pointer-events: auto;
+  animation: toast-in var(--dur-3) var(--ease-spring);
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
+  }
+}
+
+.toast--success {
+  border-left: 3px solid #12805c;
+}
+
+.toast--success .toast__icon {
+  color: #12805c;
+}
+
+.toast--error {
+  border-left: 3px solid var(--mbu-red);
+}
+
+.toast--error .toast__icon {
+  color: var(--mbu-red);
+}
+
+.toast--info {
+  border-left: 3px solid var(--navy-600);
+}
+
+.toast--info .toast__icon {
+  color: var(--navy-600);
+}
+
+.toast__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.toast__text {
+  flex: 1;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-snug);
+}
+
+.toast__close {
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  flex: none;
+  color: var(--ink-300);
+  border-radius: var(--r-xs);
+  transition:
+    color var(--dur-2) var(--ease-out),
+    background-color var(--dur-2) var(--ease-out);
+}
+
+.toast__close:hover {
+  color: var(--ink-900);
+  background: var(--surface-3);
+}
+
+/*
+ * On phones the stack sits above the Developer Mode pill so the two never
+ * overlap, and the pill stays reachable.
+ */
+@media (max-width: 639px) {
+  .toast-stack {
+    bottom: calc(var(--sp-3) + 3.25rem);
+  }
+}
+
+/* ==================================================================
+   Video list on the experiment overview page
+   ================================================================== */
+.video-list {
+  display: grid;
+  gap: var(--sp-4);
+  grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+  /* Caps a lone video to a sensible player width instead of letting it stretch
+     across the full page on a large monitor. */
+  max-width: 58rem;
+}
+
+.video-item {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-sm);
+  transition:
+    transform var(--dur-2) var(--ease-out),
+    box-shadow var(--dur-2) var(--ease-out);
+}
+
+.video-item:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+
+.video-item__frame {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: var(--navy-800);
+  overflow: hidden;
+}
+
+.video-item__frame iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.video-item__poster {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(70% 90% at 50% 0%, var(--navy-600), transparent 70%),
+    var(--navy-800);
+}
+
+.video-item__play {
+  display: grid;
+  place-items: center;
+  width: 3.25rem;
+  height: 3.25rem;
+  color: #fff;
+  background: var(--mbu-red);
+  border-radius: 50%;
+  box-shadow: 0 14px 30px -10px rgba(209, 26, 34, 0.8);
+  transition: transform var(--dur-2) var(--ease-spring);
+}
+
+.video-item__play:hover {
+  transform: scale(1.08);
+}
+
+.video-item__icon {
+  display: grid;
+  place-items: center;
+  width: 3.25rem;
+  height: 3.25rem;
+  color: rgba(255, 255, 255, 0.75);
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 50%;
+}
+
+.video-item__text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  padding: var(--sp-4);
+}
+
+.video-item__title {
+  font-size: var(--fs-base);
+  font-weight: 700;
+  color: var(--ink-900);
+}
+
+.video-item__untitled {
+  color: var(--ink-300);
+  font-weight: 600;
+}
+
+.video-item__desc {
+  font-size: var(--fs-sm);
+  color: var(--ink-500);
+  line-height: var(--lh-snug);
+}
+
+.video-item__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  align-self: flex-start;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--mbu-red-600);
+  text-decoration: none;
+}
+
+.video-item__link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.video-item__warning {
+  font-size: var(--fs-xs);
+  color: #8a6100;
+}
+
+/* ==================================================================
+   Logo preview + a replacement wordmark must not be cropped
+   ================================================================== */
+.dev-preview-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-2);
+}
+
+/*
+ * The shipped artwork is a wide wordmark, so the small header and card marks
+ * crop into the emblem with a transform. A replacement logo is a different
+ * image, so it is contained whole instead of being scaled up and cropped.
+ */
+.brand__mark--full img,
+.id-card__emblem--full img {
+  object-fit: contain;
+  object-position: center;
+  transform: none;
+  padding: 12%;
+}

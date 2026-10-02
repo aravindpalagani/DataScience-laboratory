@@ -1,0 +1,649 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+
+import { useContent } from '../../store/ContentContext.jsx'
+import { createEmptySection, VIDEO_KINDS } from '../../store/contentStore.js'
+import { normaliseExperiment } from '../../data/experiments.js'
+import { experimentPath } from '../ContextBar.jsx'
+import { hasErrors, summarise, validateExperiment } from '../../lib/validation.js'
+import { isPlaceholderUrl, parseYouTubeId } from '../../lib/youtube.js'
+import { useUnsavedChangesWarning } from '../../store/toast.jsx'
+import ConfirmDialog from './ConfirmDialog.jsx'
+import PhotoPicker from './PhotoPicker.jsx'
+import {
+  CodeField,
+  SelectField,
+  StringListField,
+  TextAreaField,
+  TextField,
+} from './fields.jsx'
+import Icon from '../Icon.jsx'
+
+/** Clips that ship with the project; a developer can point a preview at any. */
+const BUNDLED_VIDEOS = [
+  { value: '/media/lesson-detail.mp4', label: 'Section walkthrough (placeholder)' },
+  { value: '/media/preview-exp-01.mp4', label: 'Experiment 01 preview' },
+  { value: '/media/preview-exp-02.mp4', label: 'Experiment 02 preview' },
+  { value: '/media/preview-exp-03.mp4', label: 'Experiment 03 preview' },
+]
+
+const BUNDLED_POSTERS = [
+  { value: '/media/lesson-detail.jpg', label: 'Walkthrough poster' },
+  { value: '/media/preview-exp-01.jpg', label: 'Experiment 01 poster' },
+  { value: '/media/preview-exp-02.jpg', label: 'Experiment 02 poster' },
+  { value: '/media/preview-exp-03.jpg', label: 'Experiment 03 poster' },
+]
+
+const clone = (value) =>
+  typeof structuredClone === 'function'
+    ? structuredClone(value)
+    : JSON.parse(JSON.stringify(value))
+
+export default function ExperimentEditor() {
+  const { experiments, addExperiment, saveExperiment, deleteExperiment, moveExperiment } =
+    useContent()
+
+  const [openId, setOpenId] = useState(null)
+  const [draft, setDraft] = useState(null)
+  const [errors, setErrors] = useState({})
+  const [confirming, setConfirming] = useState(null)
+
+  /* The experiment currently being edited, for change detection. */
+  const original = useMemo(
+    () => experiments.find((experiment) => experiment.id === openId) || null,
+    [experiments, openId],
+  )
+
+  // A deleted-elsewhere experiment should not leave a stale editor open.
+  useEffect(() => {
+    if (openId && !original) {
+      setOpenId(null)
+      setDraft(null)
+    }
+  }, [openId, original])
+
+  const startEdit = (experiment) => {
+    setOpenId(experiment.id)
+    setDraft(clone(experiment))
+    setErrors({})
+  }
+
+  const startNew = () => {
+    const record = addExperiment()
+    // addExperiment persists immediately so it appears on the site at once;
+    // open it straight into the editor.
+    setOpenId(record.id)
+    setDraft(clone(normaliseExperiment(record, experiments.length)))
+    setErrors({})
+  }
+
+  const dirty = draft && original && JSON.stringify(draft) !== JSON.stringify(original)
+
+  useUnsavedChangesWarning(Boolean(dirty), 'You have unsaved experiment changes.')
+
+  /** Clears a field's error as soon as it is edited. */
+  const clearError = (key) =>
+    setErrors((current) => (current[key] ? { ...current, [key]: undefined } : current))
+
+  const patch = (changes) => setDraft((current) => ({ ...current, ...changes }))
+  const patchOverview = (changes) =>
+    setDraft((current) => ({
+      ...current,
+      overview: { ...current.overview, ...changes },
+    }))
+
+  const patchSection = (sectionId, changes) =>
+    setDraft((current) => ({
+      ...current,
+      sections: current.sections.map((section) =>
+        section.id === sectionId ? { ...section, ...changes } : section,
+      ),
+    }))
+
+  const addSection = () =>
+    setDraft((current) => ({
+      ...current,
+      sections: [...current.sections, createEmptySection(current.sections.length)],
+    }))
+
+  const removeSection = (sectionId) =>
+    setDraft((current) => ({
+      ...current,
+      sections: current.sections.filter((section) => section.id !== sectionId),
+    }))
+
+  const handleSave = () => {
+    const found = validateExperiment(draft)
+    setErrors(found)
+    if (hasErrors(found)) return
+
+    // Drop the derived fields: they are recomputed from position on every read.
+    const {
+      displayNumber,
+      sectionCount,
+      searchIndex,
+      previewSources,
+      videoSources,
+      ...record
+    } = draft
+
+    saveExperiment({
+      ...record,
+      experimentNumber: (experiments.findIndex((e) => e.id === draft.id) + 1),
+    })
+    setOpenId(null)
+    setDraft(null)
+  }
+
+  const cancel = () => {
+    setOpenId(null)
+    setDraft(null)
+    setErrors({})
+  }
+
+  /* ---------------------------------------------- videos */
+
+  const patchVideo = (videoId, changes) =>
+    setDraft((current) => ({
+      ...current,
+      videos: (current.videos || []).map((video) =>
+        video.id === videoId ? { ...video, ...changes } : video,
+      ),
+    }))
+
+  const addVideo = () =>
+    setDraft((current) => ({
+      ...current,
+      videos: [
+        ...(current.videos || []),
+        {
+          id: `video-${Date.now().toString(36)}`,
+          title: '',
+          description: '',
+          kind: VIDEO_KINDS.YOUTUBE,
+          url: '',
+          youtubeVideoId: null,
+          fileSrc: '',
+          poster: '',
+        },
+      ],
+    }))
+
+  const removeVideo = (videoId) =>
+    setDraft((current) => ({
+      ...current,
+      videos: (current.videos || []).filter((video) => video.id !== videoId),
+    }))
+
+  return (
+    <div className="dev-stack">
+      {/* ---------------------------------------------- list + add */}
+      <section className="dev-card">
+        <div className="dev-card__head">
+          <h3 className="dev-card__title">Experiments</h3>
+          <div className="dev-card__actions">
+            <span className="badge badge--navy">{experiments.length}</span>
+            <button type="button" className="btn btn--primary" onClick={startNew}>
+              <Icon name="plus" size={16} />
+              Add experiment
+            </button>
+          </div>
+        </div>
+
+        {experiments.length === 0 ? (
+          <p className="dev-empty-note">
+            No experiments. Use “Add experiment” to create one — the site will show only what you add.
+          </p>
+        ) : (
+          <div className="dev-lines">
+            {experiments.map((experiment, index) => (
+              <div className="dev-line" key={experiment.id}>
+                <span className="badge badge--red mono" style={{ minWidth: '4.5rem', justifyContent: 'center' }}>
+                  {experiment.displayNumber.replace('EXPERIMENT ', '')}
+                </span>
+
+                <span
+                  className="dev-input"
+                  style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
+                >
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {experiment.experimentName || 'Untitled experiment'}
+                  </span>
+                  <span className="mono" style={{ color: 'var(--ink-400)', fontSize: '0.75rem' }}>
+                    {experiment.sectionCount} sections
+                  </span>
+                </span>
+
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--icon"
+                  aria-label={`Move ${experiment.experimentName} earlier`}
+                  disabled={index === 0}
+                  onClick={() => moveExperiment(experiment.id, -1)}
+                >
+                  <Icon name="chevronDown" size={16} style={{ transform: 'rotate(180deg)' }} />
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--icon"
+                  aria-label={`Move ${experiment.experimentName} later`}
+                  disabled={index === experiments.length - 1}
+                  onClick={() => moveExperiment(experiment.id, 1)}
+                >
+                  <Icon name="chevronDown" size={16} />
+                </button>
+                <button type="button" className="btn" onClick={() => startEdit(experiment)}>
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--icon"
+                  aria-label={`Delete ${experiment.experimentName}`}
+                  onClick={() =>
+                    setConfirming({
+                      id: experiment.id,
+                      message: `Are you sure you want to delete “${experiment.experimentName}”? This removes it from the site and renumbers the remaining experiments.`,
+                    })
+                  }
+                >
+                  <Icon name="trash" size={16} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <span className="dev-hint">
+          Numbers are assigned from position, so deleting the middle experiment renumbers the rest
+          automatically. Reordering buttons change which experiment each number belongs to.
+        </span>
+      </section>
+
+      {/* ---------------------------------------------- editor */}
+      {draft && (
+        <>
+          {/* -------- basics -------- */}
+          <section className="dev-card" aria-label="Experiment details">
+            <div className="dev-card__head">
+              <h3 className="dev-card__title">
+                {original ? `Editing ${original.displayNumber}` : 'New experiment'}
+              </h3>
+              <div className="dev-card__actions">
+                {dirty && <span className="dev-hint">Unsaved changes</span>}
+                <button type="button" className="btn" onClick={cancel}>
+                  Cancel
+                </button>
+                <button type="button" className="btn btn--primary" onClick={handleSave} disabled={!dirty}>
+                  <Icon name="check" size={16} />
+                  Save
+                </button>
+              </div>
+            </div>
+
+            {hasErrors(errors) && (
+              <div className="dev-status dev-status--error" role="alert">
+                <Icon name="alert" size={16} />
+                <span>{summarise(errors)}</span>
+              </div>
+            )}
+
+            <div className="dev-grid">
+              <TextField
+                label="Experiment name"
+                value={draft.experimentName}
+                onChange={(v) => {
+                  patch({ experimentName: v })
+                  clearError('experimentName')
+                }}
+                placeholder="Exploratory Data Analysis"
+                full
+                error={errors.experimentName}
+              />
+              <TextField
+                label="Short name"
+                value={draft.shortName}
+                onChange={(v) => patch({ shortName: v })}
+                placeholder="Used on cards and headings"
+                hint="Shown on catalogue cards and page headings."
+              />
+              <TextField
+                label="Tagline"
+                value={draft.tagline}
+                onChange={(v) => patch({ tagline: v })}
+                placeholder="One line describing the experiment"
+              />
+            </div>
+
+            <StringListField
+              label="Search tags"
+              items={draft.tags}
+              onChange={(tags) => patch({ tags })}
+              placeholder="pandas"
+              hint="Extra words students can search for."
+            />
+          </section>
+
+          {/* -------- overview / summary -------- */}
+          <section className="dev-card" aria-label="Overview and summary">
+            <div className="dev-card__head">
+              <h3 className="dev-card__title">Overview, objective and summary</h3>
+            </div>
+
+            <TextAreaField
+              label="Overview"
+              value={draft.overview?.lead}
+              onChange={(v) => patchOverview({ lead: v })}
+              placeholder="What this experiment covers and why it matters."
+              rows={5}
+            />
+
+            <TextAreaField
+              label="Objective / description"
+              value={draft.overview?.highlights?.join('\n')}
+              onChange={(v) =>
+                patchOverview({ highlights: v.split('\n').map((s) => s.trimStart()) })
+              }
+              placeholder={'One objective per line'}
+              hint="One objective per line; these appear as the experiment's objectives."
+              rows={5}
+            />
+
+            <StringListField
+              label="Outcomes"
+              items={draft.overview?.outcomes}
+              onChange={(outcomes) => patchOverview({ outcomes })}
+              placeholder="What the student should be able to do afterwards"
+            />
+
+            <StringListField
+              label="Tools used"
+              items={draft.overview?.tools}
+              onChange={(tools) => patchOverview({ tools })}
+              placeholder="pandas"
+            />
+
+            <TextAreaField
+              label="Summary of experiment"
+              value={(draft.summary || []).join('\n\n')}
+              onChange={(v) => patch({ summary: v.split('\n\n').map((s) => s.trim()).filter(Boolean) })}
+              placeholder="Summarise the experiment. Leave a blank line between paragraphs."
+              hint="Separate paragraphs with a blank line. No length limit."
+              rows={8}
+            />
+
+            <StringListField
+              label="Key takeaways"
+              items={draft.takeaways}
+              onChange={(takeaways) => patch({ takeaways })}
+              placeholder="One takeaway per line"
+            />
+
+            <div className="dev-grid">
+              <TextField
+                label="Dataset file name"
+                value={draft.overview?.dataset?.name}
+                onChange={(v) => patchOverview({ dataset: { ...draft.overview.dataset, name: v } })}
+                placeholder="monthly_sales_expenses.csv"
+              />
+              <TextField
+                label="Dataset description"
+                value={draft.overview?.dataset?.description}
+                onChange={(v) =>
+                  patchOverview({ dataset: { ...draft.overview.dataset, description: v } })
+                }
+                placeholder="What the dataset contains"
+              />
+            </div>
+          </section>
+
+          {/* -------- video + links -------- */}
+          <section className="dev-card" aria-label="Video and links">
+            <div className="dev-card__head">
+              <h3 className="dev-card__title">Video and links</h3>
+            </div>
+
+            <div className="dev-grid">
+              <SelectField
+                label="Preview video"
+                value={draft.previewVideo}
+                onChange={(v) => patch({ previewVideo: v })}
+                options={[
+                  ...BUNDLED_VIDEOS,
+                  ...(draft.previewVideo && !BUNDLED_VIDEOS.some((v) => v.value === draft.previewVideo)
+                    ? [{ value: draft.previewVideo, label: `Current: ${draft.previewVideo}` }]
+                    : []),
+                ]}
+                hint="Choose from the clips shipped with the project."
+              />
+              <SelectField
+                label="Preview poster"
+                value={draft.previewPoster}
+                onChange={(v) => patch({ previewPoster: v })}
+                options={[
+                  ...BUNDLED_POSTERS,
+                  ...(draft.previewPoster && !BUNDLED_POSTERS.some((p) => p.value === draft.previewPoster)
+                    ? [{ value: draft.previewPoster, label: `Current: ${draft.previewPoster}` }]
+                    : []),
+                ]}
+              />
+            </div>
+
+            <PhotoPicker
+              label="Preview image (optional)"
+              value={draft.previewPoster?.startsWith('data:') ? draft.previewPoster : null}
+              onChange={(dataUrl) => patch({ previewPoster: dataUrl })}
+              onRemove={() => patch({ previewPoster: '/media/lesson-detail.jpg' })}
+            />
+
+            <TextField
+              label="YouTube URL"
+              value={draft.youtubeLink === null ? '' : draft.youtubeLink}
+              onChange={(v) => {
+                const id = parseYouTubeId(v)
+                patch({ youtubeLink: v, youtubeVideoId: id })
+                clearError('youtubeLink')
+              }}
+              placeholder="https://www.youtube.com/watch?v=..."
+              error={errors.youtubeLink}
+              hint={
+                draft.youtubeLink && !isPlaceholderUrl(draft.youtubeLink)
+                  ? parseYouTubeId(draft.youtubeLink)
+                    ? 'Valid link — the player will appear on the overview page.'
+                    : 'This does not look like a YouTube link yet.'
+                  : 'Leave empty to hide the video section. Accepts watch, youtu.be, shorts and embed links.'
+              }
+            />
+
+            <TextField
+              label="GitHub repository URL"
+              value={draft.githubLink === null ? '' : draft.githubLink}
+              onChange={(v) => {
+                patch({ githubLink: v })
+                clearError('githubLink')
+              }}
+              placeholder="https://github.com/…"
+              error={errors.githubLink}
+              hint="Leave empty to hide the GitHub link."
+            />
+          </section>
+
+          {/* -------- videos -------- */}
+          <section className="dev-card" aria-label="Videos">
+            <div className="dev-card__head">
+              <h3 className="dev-card__title">Videos</h3>
+              <div className="dev-card__actions">
+                <button type="button" className="btn" onClick={addVideo}>
+                  <Icon name="plus" size={16} />
+                  Add video
+                </button>
+              </div>
+            </div>
+
+            <span className="dev-hint">
+              Add a YouTube link per video. Local uploads are not offered because a video file is far
+              larger than browser storage allows — upload to YouTube and paste the link.
+            </span>
+
+            {(draft.videos || []).length === 0 && (
+              <p className="dev-empty-note">No videos yet. Use “Add video” to add one.</p>
+            )}
+
+            {(draft.videos || []).map((video, index) => (
+              <div className="dev-card dev-card--plain" key={video.id}>
+                <div className="dev-card__head">
+                  <h4 className="dev-card__title">Video {index + 1}</h4>
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--icon"
+                    aria-label={`Delete video ${index + 1}`}
+                    onClick={() => removeVideo(video.id)}
+                  >
+                    <Icon name="trash" size={16} />
+                  </button>
+                </div>
+
+                <TextField
+                  label="Video title"
+                  value={video.title}
+                  onChange={(v) => patchVideo(video.id, { title: v })}
+                  placeholder="Guided walkthrough"
+                />
+
+                <TextField
+                  label="Video link"
+                  value={video.url}
+                  onChange={(v) =>
+                    patchVideo(video.id, { url: v, youtubeVideoId: parseYouTubeId(v) })
+                  }
+                  placeholder="https://www.youtube.com/watch?v=…"
+                  error={errors[`video.${video.id}.url`]}
+                />
+
+                <TextAreaField
+                  label="Video description (optional)"
+                  value={video.description}
+                  onChange={(v) => patchVideo(video.id, { description: v })}
+                  placeholder="What this video covers."
+                  rows={2}
+                />
+              </div>
+            ))}
+          </section>
+
+          {/* -------- sections + code -------- */}
+          <section className="dev-card" aria-label="Sections and code">
+            <div className="dev-card__head">
+              <h3 className="dev-card__title">Sections, code and results</h3>
+              <div className="dev-card__actions">
+                <button type="button" className="btn" onClick={addSection}>
+                  <Icon name="plus" size={16} />
+                  Add section
+                </button>
+              </div>
+            </div>
+
+            <span className="dev-hint">
+              Letters are assigned automatically (A, B, C …), so adding or removing a section
+              renumbers the rest.
+            </span>
+
+            {(draft.sections || []).map((section, index) => {
+              const letter = String.fromCharCode(65 + (index < 26 ? index : 0))
+              return (
+                <div className="dev-card dev-card--plain" key={section.id}>
+                  <div className="dev-card__head">
+                    <h4 className="dev-card__title">
+                      Section {letter} — {section.sectionTitle || 'Untitled'}
+                    </h4>
+                    <div className="dev-card__actions">
+                      <button
+                        type="button"
+                        className="btn btn--ghost btn--icon"
+                        aria-label={`Delete section ${letter}`}
+                        onClick={() => setConfirming({
+                          kind: 'section',
+                          sectionId: section.id,
+                          message: `Delete section ${letter} (${section.sectionTitle || 'Untitled'})? Its code and result will be removed from this experiment.`,
+                        })}
+                      >
+                        <Icon name="trash" size={16} />
+                      </button>
+                    </div>
+                  </div>
+
+                  <TextField
+                    label="Section title"
+                    value={section.sectionTitle}
+                    onChange={(v) => {
+                      patchSection(section.id, { sectionTitle: v })
+                      clearError(`section.${section.id}.title`)
+                    }}
+                    placeholder="Implementation"
+                    error={errors[`section.${section.id}.title`]}
+                  />
+
+                  <TextAreaField
+                    label="Description"
+                    value={section.description}
+                    onChange={(v) => patchSection(section.id, { description: v })}
+                    placeholder="Explain this part of the experiment."
+                    rows={4}
+                  />
+
+                  <CodeField
+                    label="Code"
+                    value={section.code || ''}
+                    onChange={(v) => patchSection(section.id, { code: v || null })}
+                    fileName={section.codeFileName || ''}
+                    onFileNameChange={(v) => patchSection(section.id, { codeFileName: v || null })}
+                    language={section.codeLanguage || 'python'}
+                    onLanguageChange={(v) => patchSection(section.id, { codeLanguage: v })}
+                  />
+
+                  <TextAreaField
+                    label="Result / output"
+                    value={section.output || ''}
+                    onChange={(v) => patchSection(section.id, { output: v || null })}
+                    placeholder="Paste the console output here."
+                    rows={6}
+                    hint="Shown in the terminal-style output block on the section page."
+                  />
+                </div>
+              )
+            })}
+
+            {(draft.sections || []).length === 0 && (
+              <p className="dev-empty-note">
+                This experiment has no sections. Add one to attach a video, code and a result.
+              </p>
+            )}
+          </section>
+        </>
+      )}
+
+      <ConfirmDialog
+        open={Boolean(confirming)}
+        title={confirming?.kind === 'section' ? 'Delete section' : 'Delete experiment'}
+        message={confirming?.message}
+        onCancel={() => setConfirming(null)}
+        onConfirm={() => {
+          if (confirming.kind === 'section') removeSection(confirming.sectionId)
+          else {
+            deleteExperiment(confirming.id)
+            if (openId === confirming.id) cancel()
+          }
+          setConfirming(null)
+        }}
+      />
+
+      {original && (
+        <div className="dev-card__actions" style={{ justifyContent: 'flex-start' }}>
+          <Link className="btn" to={experimentPath(original.id)}>
+            <Icon name="arrowRight" size={16} />
+            Preview this experiment on the site
+          </Link>
+        </div>
+      )}
+    </div>
+  )
+}

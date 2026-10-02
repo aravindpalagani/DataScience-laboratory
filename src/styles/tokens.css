@@ -1,0 +1,131 @@
+/* ==========================================================================
+   Design tokens
+   Single source of truth for colour, type, space, radius, shadow and motion.
+   The palette is derived from the official MBU logo: red #D11A22,
+   gold #FFCD0D, over a deep academic navy.
+   ========================================================================== */
+
+:root {
+  /* ---------------------------------------------------------- brand colour */
+  --mbu-red: #d11a22;
+  --mbu-red-500: #d11a22;
+  --mbu-red-600: #b3141b;
+  --mbu-red-700: #8f1016;
+  --mbu-red-050: #fdf1f1;
+  --mbu-red-100: #fbe0e1;
+
+  --mbu-gold: #ffcd0d;
+  --mbu-gold-600: #b37f00; /* AA-legible gold for text on light surfaces */
+  --mbu-gold-050: #fff9e6;
+
+  --navy-900: #050d1a;
+  --navy-800: #071228;
+  --navy-700: #0b1a30;
+  --navy-600: #16304f;
+  --navy-500: #234567;
+
+  /* ------------------------------------------------------------- ink / line */
+  --ink-900: #0b1220;
+  --ink-800: #16233b;
+  --ink-700: #22304a;
+  --ink-600: #3c4c66;
+  --ink-500: #4a5a73;
+  --ink-400: #5a6b85; /* muted body text: 5.0:1 on --canvas */
+  --ink-300: #8494ac;
+  --ink-200: #b6c1d2;
+
+  --line: #e4e9f2;
+  --line-soft: #eef2f8;
+  --line-strong: #d3dae8;
+
+  /* --------------------------------------------------------------- surfaces */
+  --canvas: #f4f6fb;
+  --surface: #ffffff;
+  --surface-2: #f8fafd;
+  --surface-3: #f1f5fa;
+  --surface-inverse: #0b1a30;
+
+  /* ------------------------------------------------------------ code editor */
+  --code-bg: #0b1526;
+  --code-bg-alt: #0e1b31;
+  --code-gutter-bg: #0a1322;
+  --code-line: #16233b;
+  --code-fg: #d7e2f0;
+
+  /* ----------------------------------------------------------------- radii */
+  --r-xs: 8px;
+  --r-sm: 12px;
+  --r-md: 16px;
+  --r-lg: 20px;
+  --r-xl: 26px;
+  --r-2xl: 32px;
+  --r-pill: 999px;
+
+  /* ---------------------------------------------------------------- shadows */
+  --shadow-xs: 0 1px 2px rgba(11, 18, 32, 0.05);
+  --shadow-sm: 0 1px 2px rgba(11, 18, 32, 0.05), 0 2px 8px -3px rgba(11, 18, 32, 0.09);
+  --shadow-md: 0 2px 4px -1px rgba(11, 18, 32, 0.05), 0 12px 26px -10px rgba(11, 18, 32, 0.16);
+  --shadow-lg: 0 4px 10px -2px rgba(11, 18, 32, 0.06), 0 24px 48px -18px rgba(11, 18, 32, 0.22);
+  --shadow-xl: 0 8px 16px -4px rgba(11, 18, 32, 0.08), 0 36px 72px -24px rgba(11, 18, 32, 0.28);
+  --shadow-red: 0 10px 24px -10px rgba(209, 26, 34, 0.6);
+  --shadow-inset-hair: inset 0 0 0 1px var(--line);
+
+  /* --------------------------------------------------------------- spacing */
+  --sp-1: 0.25rem;
+  --sp-2: 0.5rem;
+  --sp-3: 0.75rem;
+  --sp-4: 1rem;
+  --sp-5: 1.25rem;
+  --sp-6: 1.5rem;
+  --sp-8: 2rem;
+  --sp-10: 2.5rem;
+  --sp-12: 3rem;
+  --sp-16: 4rem;
+
+  /* ------------------------------------------------------------- typography */
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+    'Helvetica Neue', Arial, sans-serif;
+  --font-display: 'Playfair Display', 'Iowan Old Style', 'Palatino Linotype', Georgia,
+    'Times New Roman', serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, 'Cascadia Mono', Consolas,
+    'Liberation Mono', monospace;
+
+  --fs-xs: 0.75rem;
+  --fs-sm: 0.8125rem;
+  --fs-base: 0.9375rem;
+  --fs-md: 1rem;
+  --fs-lg: 1.125rem;
+  --fs-xl: 1.375rem;
+  --fs-2xl: clamp(1.5rem, 1.2rem + 1.2vw, 2rem);
+  --fs-3xl: clamp(1.9rem, 1.4rem + 2vw, 2.75rem);
+  --fs-4xl: clamp(2.2rem, 1.5rem + 2.8vw, 3.35rem);
+
+  --lh-tight: 1.18;
+  --lh-snug: 1.38;
+  --lh-normal: 1.6;
+  --lh-relaxed: 1.75;
+
+  --tracking-eyebrow: 0.14em;
+  --tracking-wide: 0.04em;
+
+  /* ---------------------------------------------------------------- motion */
+  --ease-out: cubic-bezier(0.22, 0.68, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-spring: cubic-bezier(0.34, 1.28, 0.44, 1);
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+  --dur-3: 320ms;
+  --dur-4: 480ms;
+
+  /* ---------------------------------------------------------------- layout */
+  --container: 1340px;
+  --container-narrow: 1080px;
+  --header-h: 64px;
+  --context-h: 56px;
+
+  --z-sticky: 20;
+  --z-drawer: 60;
+  --z-overlay: 55;
+  --z-toast: 80;
+  --z-skip: 100;
+}
