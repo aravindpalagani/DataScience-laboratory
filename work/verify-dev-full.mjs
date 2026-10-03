@@ -8,6 +8,21 @@ import { chromium } from 'playwright'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 
+/*
+ * Unlocks Developer Mode through the approved-PIN step, which is now the only
+ * route into the editor.
+ *
+ * There is no bypass. The card resumes its step from localStorage, so seeding
+ * the same key the real flow writes continues an approved request at the PIN
+ * step, and the PIN is still verified by Postgres through redeem_dev_pin().
+ *
+ *   $env:DEV_ACCESS_REQUEST_ID = '<uuid of the approved request>'
+ *   $env:DEV_ACCESS_PIN        = '<the PIN that was emailed>'
+ */
+const REQUEST_ID = process.env.DEV_ACCESS_REQUEST_ID
+const ACCESS_PIN = process.env.DEV_ACCESS_PIN
+const canUnlock = Boolean(REQUEST_ID && ACCESS_PIN)
+
 const BASE = process.env.BASE_URL || 'http://localhost:4173'
 const SHOTS = join(process.cwd(), 'work', 'shots-dev')
 mkdirSync(SHOTS, { recursive: true })
@@ -33,35 +48,18 @@ await context.grantPermissions(['clipboard-read', 'clipboard-write'])
 const page = await context.newPage()
 
 /*
- * The Developer Mode PIN is requested in a prompt and verified by Supabase via
- * public.verify_dev_pin(). The suite answers it here so the real flow runs.
- *
- * The PIN is read from the environment and has no fallback on purpose: a
- * default here would put the real PIN in version control.
- *
- *   $env:DEV_PIN = '<the Developer Mode PIN>'
- *   node work/verify-dev-full.mjs
+ * Any native dialog is a defect: Developer Mode must be reached in-page.
  */
-const DEV_PIN = process.env.DEV_PIN
-if (!DEV_PIN) {
-  console.error('DEV_PIN is not set.')
-  console.error('Set it before running this suite:  $env:DEV_PIN = \'<the Developer Mode PIN>\'')
-  process.exit(1)
-}
+const strayDialogs = []
 page.on('dialog', async (dialog) => {
-  // Sign-in dialogs are handled explicitly later; a PIN prompt is answered here.
-  if (dialog.type() === 'prompt') await dialog.accept(DEV_PIN)
+  strayDialogs.push(dialog.type())
+  await dialog.dismiss()
 })
 
 const errors = []
 page.on('pageerror', (e) => errors.push(e.message))
 page.on('console', (m) => {
-  if (m.type() !== 'error') return
-  const text = m.text()
-  // axe-core probes compute-pressure, which this test browser's policy blocks.
-  // That is a browser restriction, not an application fault.
-  if (text.includes('compute-pressure')) return
-  errors.push(text)
+  if (m.type() === 'error') errors.push(m.text())
 })
 
 const reload = async (path = '/') => {
@@ -69,6 +67,10 @@ const reload = async (path = '/') => {
   await page.waitForTimeout(350)
 }
 
+/*
+ * Developer Mode now opens only through an approved access request. The PIN
+ * is supplied through the environment so no secret lives in this file.
+ */
 /*
  * Accepting the PIN now opens the editor immediately, so "Manage content" is
  * only clicked when the panel is not already on screen.
@@ -96,10 +98,30 @@ const closePanel = async () => {
 
 const enableDev = async () => {
   const toggle = page.locator('.dev-toggle')
-  if (!(await toggle.evaluate((el) => el.classList.contains('is-on')))) {
-    await toggle.click()
-    await page.waitForTimeout(700)
-  }
+  if (await toggle.evaluate((el) => el.classList.contains('is-on'))) return
+
+  /*
+   * The toggle opens the in-page access card. There is no browser prompt and
+   * no owner route any more, so the suite resumes an approved request at the
+   * PIN step and submits the PIN that was actually emailed. Supabase verifies
+   * it through redeem_dev_pin(), as it does for everyone.
+   */
+  await page.evaluate(
+    ([id]) =>
+      window.localStorage.setItem(
+        'mbu-dslab.devaccess.v1',
+        JSON.stringify({ email: 'approved@mbu.edu.in', requestId: id, status: 'approved' }),
+      ),
+    [REQUEST_ID],
+  )
+  await toggle.click()
+  await page.locator('.dev-access__card').waitFor({ timeout: 15000 })
+  await page.locator('#dev-access-pin').fill(ACCESS_PIN)
+  await page
+    .locator('.dev-access__card button', { hasText: 'Unlock Developer Mode' })
+    .click()
+  await page.locator('.dev-panel').waitFor({ timeout: 25000 })
+  await page.waitForTimeout(400)
 }
 
 /* ==================================================================== *
@@ -112,12 +134,106 @@ check('[1] mode starts OFF', (await page.locator('.dev-toggle.is-on').count()) =
 check('[1] no edit controls visible', (await page.locator('.dev-ribbon').count()) === 0)
 check('[1] no delete buttons', (await page.locator('button[aria-label^="Delete"]').count()) === 0)
 check('[1] editor not mounted', (await page.locator('.dev-panel').count()) === 0)
-check('[1] original 3 experiments', (await page.locator('.exp-card').count()) === 3)
+check('[1] every published experiment shown', (await page.locator('.exp-card').count()) >= 3,
+  `${await page.locator('.exp-card').count()} cards`)
+
+/*
+ * Developer Mode now opens only through an approved access request, so this
+ * suite cannot unlock the editor unless a real approved request and its
+ * emailed PIN are supplied. Without them the checks that need the panel are
+ * reported as skipped rather than failed.
+ */
+if (!canUnlock) {
+  console.log('\n[SKIP] the editor checks need an approved access request.')
+  console.log("  $env:DEV_ACCESS_REQUEST_ID = '<uuid of the approved request>'")
+  console.log("  $env:DEV_ACCESS_PIN        = '<the PIN that was emailed>'")
+  await browser.close()
+  console.log(`\n${'='.repeat(58)}`)
+  console.log(`${pass} passed, ${fail} failed`)
+  console.log('Editor checks skipped - no approved access request supplied.')
+  process.exit(fail ? 1 : 0)
+}
 
 await enableDev()
 check('[2] mode ON', (await page.locator('.dev-toggle.is-on').count()) === 1)
 check('[2] manage-content button appears', (await page.locator('.dev-ribbon button').count()) === 1)
 
+/* ==================================================================== *
+ * 3. Developer Mode access flow
+ *
+ * Runs before the credential guard because it needs no administrator
+ * session - only the laboratory PIN, which the suite already has.
+ *
+ * The in-browser PIN editor is gone: the PIN lives in Supabase and is
+ * verified by redeem_dev_pin(). What matters here is that unlocking is
+ * gated, that a wrong PIN is refused and reported, and that the flow never
+ * uses a browser prompt.
+ * ==================================================================== */
+console.log('\n3. Developer Mode access flow')
+
+/* The mode is on at this point. Close the editor first - while the panel is
+   open it covers the toggle - then switch the mode off and re-enter from
+   scratch. */
+await closePanel()
+await page.locator('.dev-toggle').click()
+await page.waitForTimeout(400)
+check('[3] mode switched off', (await page.locator('.dev-toggle.is-on').count()) === 0)
+
+/* The toggle must open a card, not a prompt. */
+await page.locator('.dev-toggle').click()
+await page.locator('.dev-access__card').waitFor({ timeout: 15000 })
+check('[3] no browser prompt is used', strayDialogs.length === 0, JSON.stringify(strayDialogs))
+check('[3] access card opens', await page.locator('.dev-access__card').isVisible())
+check('[3] card is a labelled dialog',
+  (await page.locator('[role="dialog"][aria-labelledby="dev-access-title"]').count()) === 1)
+check('[3] card asks for an email first', (await page.locator('#dev-access-email').count()) === 1)
+check('[3] card offers Send OTP',
+  (await page.locator('.dev-access__card button', { hasText: 'Send OTP' }).count()) === 1)
+check('[3] mode stays off before any verification',
+  (await page.locator('.dev-toggle.is-on').count()) === 0)
+check('[3] editor is not mounted before access',
+  (await page.locator('.dev-panel').count()) === 0)
+await page.screenshot({ path: join(SHOTS, 'access-email-step.png') })
+
+/* An unusable address never leaves the browser. type="email" + required means
+   native validation blocks the submit, so the assertion is that the flow did
+   not advance - either our own message or the browser's own bubble will do. */
+await page.locator('#dev-access-email').fill('not-an-email')
+await page.locator('.dev-access__card button', { hasText: 'Send OTP' }).click()
+await page.waitForTimeout(800)
+check('[3] invalid email does not advance the flow', (await page.locator('#dev-access-otp').count()) === 0)
+check('[3] invalid email is reported',
+  (await page.locator('.dev-access__card .dev-status--error').count()) === 1 ||
+  (await page.locator('#dev-access-email').evaluate((el) => !el.checkValidity())))
+
+/* A wrong PIN must be refused by Supabase and must not unlock anything. */
+await page.locator('#dev-access-pin').fill('0000000000')
+await page.locator('.dev-access__card button', { hasText: 'Unlock Developer Mode' }).click()
+await page.waitForTimeout(2500)
+check('[3] wrong PIN does not enable the mode',
+  (await page.locator('.dev-toggle.is-on').count()) === 0)
+check('[3] wrong PIN is reported in the card',
+  (await page.locator('.dev-access__card .dev-status--error').count()) === 1)
+await page.screenshot({ path: join(SHOTS, 'access-wrong-pin.png') })
+
+/* The correct PIN, from the environment, unlocks exactly as before. */
+await page.locator('#dev-access-pin').fill(ACCESS_PIN)
+await page.locator('.dev-access__card button', { hasText: 'Unlock Developer Mode' }).click()
+await page.locator('.dev-panel').waitFor({ timeout: 25000 })
+await page.waitForTimeout(400)
+check('[3] correct PIN enables the mode', (await page.locator('.dev-toggle.is-on').count()) === 1)
+check('[3] access card closes once unlocked', (await page.locator('.dev-access__card').count()) === 0)
+check('[3] editor opens after access', await page.locator('.dev-panel').isVisible())
+check('[3] no dialog appeared during unlock', strayDialogs.length === 0, JSON.stringify(strayDialogs))
+await page.screenshot({ path: join(SHOTS, 'access-unlocked.png') })
+
+/* The PIN is held by the database, so the panel explains rather than edits. */
+await openPanel('Site Text')
+check('[3] security section documents the PIN',
+  (await page.locator('.dev-card', { hasText: 'Developer Mode security' }).count()) === 1)
+check('[3] no in-browser PIN editor remains',
+  (await page.locator('button', { hasText: 'Set PIN' }).count()) === 0)
+await closePanel()
 /* ==================================================================== *
  * 2b. Writes require an administrator session
  *
@@ -157,7 +273,8 @@ if (!process.env.ADMIN_PASSWORD) {
   await reload('/')
   check('[2] nothing reached Supabase without a session',
     !(await page.locator('.uni-card').innerText()).includes('DS401'))
-  check('[2] original design still intact', (await page.locator('.exp-card').count()) === 3)
+  check('[2] original design still intact', (await page.locator('.exp-card').count()) >= 3,
+    `${await page.locator('.exp-card').count()} cards`)
 
   await browser.close()
   console.log(`\n${'='.repeat(58)}`)
@@ -488,52 +605,6 @@ check('[15] edited subject code still visible',
 check('[15] edited university name still visible',
   (await page.locator('.uni-card__university').innerText()).length > 0)
 
-/* ==================================================================== *
- * 21. PIN protection
- * ==================================================================== */
-console.log('\n21. PIN protection')
-await enableDev()
-await openPanel('Site Text')
-
-await page.locator('.dev-field:has-text("New PIN") input').fill('2468')
-await page.locator('.dev-field:has-text("Confirm PIN") input').fill('2468')
-await page.locator('button', { hasText: 'Set PIN' }).click()
-await page.waitForTimeout(600)
-check('[21] PIN can be set',
-  await page.locator('.dev-card', { hasText: 'PIN protection' })
-    .locator('.badge--success').isVisible(),
-  await page.locator('.dev-card', { hasText: 'PIN protection' }).locator('.badge').innerText())
-await closePanel()
-
-await page.locator('.dev-toggle').click() // off
-await page.waitForTimeout(400)
-
-/* Playwright auto-dismisses dialogs; answer the prompt with the right PIN. */
-page.once('dialog', (d) => d.accept('2468'))
-await page.locator('.dev-toggle').click()
-await page.waitForTimeout(700)
-check('[21] correct PIN enables the mode', (await page.locator('.dev-toggle.is-on').count()) === 1)
-
-await page.locator('.dev-toggle').click() // off again
-await page.waitForTimeout(400)
-page.once('dialog', (d) => d.accept('wrong'))
-await page.locator('.dev-toggle').click()
-await page.waitForTimeout(700)
-check('[21] wrong PIN is rejected', (await page.locator('.dev-toggle.is-on').count()) === 0)
-check('[21] rejection is reported', (await page.locator('.toast--error').count()) === 1)
-
-// Remove the PIN so later runs are not blocked.
-page.once('dialog', (d) => d.accept('2468'))
-await page.locator('.dev-toggle').click()
-await page.waitForTimeout(600)
-await openPanel('Site Text')
-await page.locator('button', { hasText: 'Remove PIN' }).click()
-await page.waitForTimeout(500)
-/* The badge text is upper-cased by CSS, so compare case-insensitively. */
-check('[21] PIN can be removed',
-  /no pin/i.test(await page.locator('.dev-card', { hasText: 'PIN protection' }).locator('.badge').innerText()),
-  await page.locator('.dev-card', { hasText: 'PIN protection' }).locator('.badge').innerText())
-await closePanel()
 
 /* ==================================================================== *
  * 29-31. Existing behaviour intact

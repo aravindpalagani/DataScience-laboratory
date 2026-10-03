@@ -35,7 +35,6 @@ import {
   remoteReady,
   signInAdmin,
   signOutAdmin,
-  verifyDevPin,
 } from '../lib/adminAuth.js'
 import { searchExperiments } from '../data/experiments.js'
 
@@ -174,40 +173,39 @@ export function ContentProvider({ children }) {
     if (!next) {
       setDevPanelOpen(false)
       setPinAccepted(false)
+      /* The access card belongs to the mode being switched off. */
+      setDevAccessOpen(false)
     }
   }, [])
 
+  /* ---------------------------- developer mode access (email + approved PIN) */
+  const [devAccessOpen, setDevAccessOpen] = useState(false)
+
+  const openDevAccess = useCallback(() => setDevAccessOpen(true), [])
+  const closeDevAccess = useCallback(() => setDevAccessOpen(false), [])
+
   /**
-   * Unlocks Developer Mode.
+   * Hands the interface over to Developer Mode.
    *
-   * The PIN is checked by Postgres through public.verify_dev_pin() - it is
-   * never compared in this file, so it cannot be read out of the bundle. A
-   * correct PIN unlocks the interface; writes additionally require a signed-in
-   * administrator session, which is what Row Level Security checks.
+   * This performs no verification of its own, by design. It is only ever called
+   * once a server decision has come back - redeemAccessPin() for an approved
+   * access request, or the original verify_dev_pin() for the laboratory owner -
+   * so there is no route from this function to an unlocked editor that bypasses
+   * Postgres.
+   *
+   * Unlocking the interface is still not the same as being allowed to write.
+   * Saves continue to require a signed-in administrator session, which is what
+   * Row Level Security checks.
    */
-  const enableDevMode = useCallback(async () => {
-    if (!remoteReady) {
-      toast.error('Supabase is not configured, so the PIN cannot be verified.')
-      return false
-    }
-
-    const pin = window.prompt('Enter the Developer Mode PIN')
-    if (pin === null) return false
-
-    const result = await verifyDevPin(pin)
-    if (!result.pinAccepted) {
-      toast.error(result.message)
-      return false
-    }
-
+  const completeDevUnlock = useCallback(async () => {
     setPinAccepted(true)
     setDevModeState(true)
     saveDevMode(true)
     setDevPanelOpen(true)
 
-    // The PIN gates the interface; the session is what authorises the write.
+    // Access gates the interface; the session is what authorises the write.
     if (!session) {
-      toast.info('PIN accepted. Sign in as the administrator to save changes.')
+      toast.info('Access granted. Sign in as the administrator to save changes.')
     }
 
     return true
@@ -368,7 +366,10 @@ export function ContentProvider({ children }) {
       /* developer mode */
       devMode,
       setDevMode,
-      enableDevMode,
+      devAccessOpen,
+      openDevAccess,
+      closeDevAccess,
+      completeDevUnlock,
       isEditable: devMode,
       devPanelOpen,
       openDevPanel,
@@ -400,7 +401,10 @@ export function ContentProvider({ children }) {
       storage,
       devMode,
       setDevMode,
-      enableDevMode,
+      devAccessOpen,
+      openDevAccess,
+      closeDevAccess,
+      completeDevUnlock,
       devPanelOpen,
       openDevPanel,
       closeDevPanel,

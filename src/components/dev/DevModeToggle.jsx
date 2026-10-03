@@ -12,15 +12,16 @@ import Icon from '../Icon.jsx'
  * The mode itself is persisted, so it stays off for students after a refresh.
  */
 export default function DevModeToggle() {
-  const { devMode, setDevMode, enableDevMode } = useContent()
+  const { devMode, setDevMode, openDevAccess } = useContent()
 
   /*
-   * Turning the mode off is always immediate. Turning it on goes through
-   * enableDevMode(), which asks for the PIN first when one has been set.
+   * Turning the mode off is always immediate. Turning it on opens the in-page
+   * access card, which asks for an email and a one-time code before any PIN is
+   * involved. There is deliberately no prompt() call anywhere in this path.
    */
   const handleToggle = () => {
     if (devMode) setDevMode(false)
-    else enableDevMode()
+    else openDevAccess()
   }
 
   return (

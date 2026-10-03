@@ -7,6 +7,21 @@ import { chromium } from 'playwright'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 
+/*
+ * Unlocks Developer Mode through the approved-PIN step, which is now the only
+ * route into the editor.
+ *
+ * There is no bypass. The card resumes its step from localStorage, so seeding
+ * the same key the real flow writes continues an approved request at the PIN
+ * step, and the PIN is still verified by Postgres through redeem_dev_pin().
+ *
+ *   $env:DEV_ACCESS_REQUEST_ID = '<uuid of the approved request>'
+ *   $env:DEV_ACCESS_PIN        = '<the PIN that was emailed>'
+ */
+const REQUEST_ID = process.env.DEV_ACCESS_REQUEST_ID
+const ACCESS_PIN = process.env.DEV_ACCESS_PIN
+const canUnlock = Boolean(REQUEST_ID && ACCESS_PIN)
+
 const BASE = process.env.BASE_URL || 'http://localhost:4173'
 const SHOTS = join(process.cwd(), 'work', 'shots-dev')
 mkdirSync(SHOTS, { recursive: true })
@@ -36,20 +51,23 @@ function check(name, ok, detail = '') {
 const browser = await chromium.launch()
 
 /*
- * The Developer Mode PIN is requested in a prompt and verified by Supabase.
- * It is read from the environment and has no fallback on purpose: a default
- * here would put the real PIN in version control.
+ * Developer Mode now opens only through an approved access request, so the
+ * panel checks below need a real approved request and the PIN that was emailed
+ * for it. Without them the suite reports what it did verify and stops.
  *
- *   $env:DEV_PIN = '<the Developer Mode PIN>'
- *   node work/verify-dev-responsive.mjs
+ *   $env:DEV_ACCESS_REQUEST_ID = '<uuid of the approved request>'
+ *   $env:DEV_ACCESS_PIN        = '<the PIN that was emailed>'
  */
-const DEV_PIN = process.env.DEV_PIN
-if (!DEV_PIN) {
-  console.error('DEV_PIN is not set.')
-  console.error('Set it before running this suite:  $env:DEV_PIN = \'<the Developer Mode PIN>\'')
-  process.exit(1)
+if (!canUnlock) {
+  console.log('[SKIP] the editor checks need an approved access request.')
+  console.log("  $env:DEV_ACCESS_REQUEST_ID = '<uuid of the approved request>'")
+  console.log("  $env:DEV_ACCESS_PIN        = '<the PIN that was emailed>'")
+  await browser.close()
+  console.log(`\n${'='.repeat(50)}`)
+  console.log(`${pass} passed, ${fail} failed`)
+  console.log('Editor checks skipped - no approved access request supplied.')
+  process.exit(fail ? 1 : 0)
 }
-
 /* Accepting the PIN opens the editor, so only click when it is not shown. */
 const ensurePanel = async (page) => {
   if ((await page.locator('.dev-panel').count()) === 0) {
@@ -62,8 +80,12 @@ for (const vp of VIEWPORTS) {
   console.log(`\n${vp.name} (${vp.width}x${vp.height})`)
   const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height } })
   const page = await context.newPage()
+  /* Developer Mode no longer uses a browser prompt, so any dialog that appears
+     is a defect. It is dismissed so a stray one cannot hang the run. */
+  const strayDialogs = []
   page.on('dialog', async (dialog) => {
-    if (dialog.type() === 'prompt') await dialog.accept(DEV_PIN)
+    strayDialogs.push(dialog.type())
+    await dialog.dismiss()
   })
 
   await page.goto(`${BASE}/`, { waitUntil: 'networkidle' })
@@ -80,8 +102,36 @@ for (const vp of VIEWPORTS) {
     toggleBox.y + toggleBox.height <= vp.height + 1,
     JSON.stringify(toggleBox))
 
+  /* The toggle opens the in-page access card; unlock it the way a person would. */
   await toggle.click()
-  await page.waitForTimeout(800)
+  await page.locator('.dev-access__card').waitFor({ timeout: 15000 })
+
+  const cardBox = await page.locator('.dev-access__card').boundingBox()
+  check('access card stays inside the viewport',
+    cardBox.x >= 0 && cardBox.y >= 0 &&
+    cardBox.x + cardBox.width <= vp.width + 1 &&
+    cardBox.y + cardBox.height <= vp.height + 1,
+    JSON.stringify(cardBox))
+  check('access card leaves a margin on phones', vp.width >= 560 || cardBox.x >= 8,
+    `x=${cardBox.x}`)
+
+  /* Resume an approved request at the PIN step and redeem the emailed PIN. */
+  await page.evaluate(
+    ([id]) =>
+      window.localStorage.setItem(
+        'mbu-dslab.devaccess.v1',
+        JSON.stringify({ email: 'approved@mbu.edu.in', requestId: id, status: 'approved' }),
+      ),
+    [REQUEST_ID],
+  )
+  await page.reload({ waitUntil: 'networkidle' })
+  await page.waitForTimeout(600)
+  await page.locator('.dev-toggle').click()
+  await page.locator('.dev-access__card').waitFor({ timeout: 15000 })
+  await page.locator('#dev-access-pin').fill(ACCESS_PIN)
+  await page.locator('.dev-access__card button', { hasText: 'Unlock Developer Mode' }).click()
+  await page.locator('.dev-panel').waitFor({ timeout: 25000 })
+  await page.waitForTimeout(400)
   check('developer mode on', (await page.locator('.dev-toggle.is-open, .dev-toggle.is-on').count()) === 1)
   check('banner appears', (await page.locator('.dev-ribbon').count()) === 1)
 

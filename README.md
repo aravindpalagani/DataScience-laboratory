@@ -173,6 +173,69 @@ Every save reports its outcome — **✓ Changes saved successfully** or
 success. A browser warning also appears if you reload the page with unsaved
 edits in progress.
 
+### Requesting access to Developer Mode
+
+Clicking **Developer Mode** no longer prompts for a PIN. It opens an in-page
+card and the flow is:
+
+```
+email address
+  -> six-digit code emailed to it      (proves you control the address)
+  -> access request queued for the administrator
+  -> administrator approves
+  -> a PIN is generated and emailed to you
+  -> you enter that PIN in the same card
+  -> Developer Mode opens
+```
+
+Each arrow is a separate server decision. Nothing unlocks until Postgres says
+so, and a PIN that is wrong, expired, belonging to a rejected request, or
+already redeemed is refused there - the browser has no way to override any of
+them.
+
+**Where each piece lives**
+
+| Piece | Where | Why |
+| --- | --- | --- |
+| Email + OTP + approved-PIN steps | `src/components/dev/DevAccessCard.jsx` | The card, built from existing `.dev-*` classes |
+| Calls and error wording | `src/lib/devAccess.js` | No secret is ever held here |
+| Admin approve/reject queue | `src/components/dev/DevAccessRequests.jsx` | Data tab, administrator sessions only |
+| Tables, RPCs, RLS | `supabase/migrations/001_dev_access.sql` | Run once in the SQL Editor |
+| Email delivery | `supabase/functions/dev-access/index.ts` | Postgres cannot send email |
+
+**Why an Edge Function is required.** Sending the one-time code and the approved
+PIN both need an outbound mail provider, and Postgres has no way to send email.
+The function holds the provider key as a Supabase secret and is the only place
+the generated PIN exists in plaintext: it is emailed and then discarded, so no
+browser receives it and no function callable by a browser returns one. Approval
+is deliberately routed through the function rather than called directly, which
+is what makes that true by construction rather than by convention.
+
+Codes and PINs are stored only as `crypt()` hashes, the same way `admin_pin`
+already is, and RLS is enabled on every new table with no anonymous policy.
+
+**Deployment**
+
+```bash
+# 1. Tables, functions and RLS
+#    Paste supabase/migrations/001_dev_access.sql into the Supabase SQL Editor
+
+# 2. Mail provider secret
+supabase secrets set RESEND_API_KEY=re_... MAIL_FROM="MBU Lab <lab@yourdomain>"
+
+# 3. The function
+supabase functions deploy dev-access
+```
+
+Until step 3 is done the card still opens, validates input and rejects a wrong
+PIN - only the email legs report that delivery is unavailable.
+
+**The laboratory owner route.** The bottom of the card keeps the original
+laboratory PIN, verified by the unchanged `verify_dev_pin()`. It exists so the
+owner is never locked out by an email outage, and because it preserves the
+behaviour that was already there. Remove that link from `DevAccessCard.jsx` if
+you would rather the email flow were the only way in.
+
 ### Security
 
 Developer Mode is guarded by two independent checks, and neither is a
@@ -180,8 +243,11 @@ front-end comparison.
 
 | Check | What it does | Where it runs |
 | --- | --- | --- |
-| **PIN** | Unlocks the editor interface | Verified by `public.verify_dev_pin()` in Postgres, rate-limited to 10 attempts a minute |
+| **Access** | Unlocks the editor interface | An approved PIN, or the laboratory PIN - both verified in Postgres |
 | **Administrator session** | Authorises the actual write | Supabase Auth, enforced by Row Level Security |
+
+Requesting access never grants the ability to save. Unlocking the interface and
+being allowed to write remain two different gates, exactly as before.
 
 The PIN is never compared in browser code and never appears in the bundle —
 `grep` the built `dist/assets/*.js` for it and you will find nothing. A visitor

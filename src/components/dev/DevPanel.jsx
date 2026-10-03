@@ -5,6 +5,7 @@ import { useContent } from '../../store/ContentContext.jsx'
 import { STORAGE_BUDGET, CONTENT_KEY } from '../../store/contentStore.js'
 import { useBodyScrollLock, useFocusTrap } from '../../hooks/useFocusTrap.js'
 import ConfirmDialog from './ConfirmDialog.jsx'
+import DevAccessRequests from './DevAccessRequests.jsx'
 import ExperimentEditor from './ExperimentEditor.jsx'
 import StudentEditor from './StudentEditor.jsx'
 import SiteSettingsEditor from './SiteSettingsEditor.jsx'
@@ -262,6 +263,10 @@ function DataTab({ onReset, usageRatio }) {
             </span>
           </div>
         )}
+
+        {/* Only the administrator sees the access queue, and the database
+            refuses the query itself for anyone else. */}
+        <DevAccessRequests />
 
         {migrationPending && supabaseReady && (
           <div className="dev-status dev-status--warn" role="status">

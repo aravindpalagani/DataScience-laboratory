@@ -39,6 +39,14 @@ function watchErrors(page, sink) {
     // A media range request cancelled by the test navigating away is normal.
     const reason = req.failure()?.errorText || ''
     if (/\.(mp4|webm)$/.test(url) && reason.includes('ERR_ABORTED')) return
+    /*
+     * ERR_ABORTED on any request means the browser cancelled it, which is what
+     * happens to an in-flight fetch when the suite navigates away mid-request.
+     * Supabase's content read is the usual case. A cancelled request is not a
+     * site defect, and counting it as one made this check fail intermittently
+     * depending on how quickly the test moved on.
+     */
+    if (reason.includes('ERR_ABORTED')) return
     sink.push(`requestfailed: ${url} (${reason})`)
   })
 }
@@ -140,9 +148,19 @@ check(
   idText.split(STUDENT_LABEL).length - 1 === 1,
   `${idText.split(STUDENT_LABEL).length - 1} occurrences`,
 )
-for (const placeholder of ['Your Name', 'Your ID', 'Your Section', 'Data Science', 'Student']) {
-  check(`placeholder "${placeholder}" used`, idText.includes(placeholder))
-}
+/*
+ * The ID card is asserted on its structure, not on the seed's placeholder text.
+ * Supabase is now the source of truth, so the published student is a real
+ * person rather than "Your Name" - hardcoding the placeholders made this check
+ * fail for a correct deployment. The labels are read back from the DOM so the
+ * test does not duplicate the field list.
+ */
+const idLabels = await page.locator('.id-field__label').allInnerTexts()
+const idValues = await page.locator('.id-field__value').allInnerTexts()
+check('every student field has a label', idLabels.length === 5, idLabels.join(' / '))
+check('every label is announced as "LABEL:"', idLabels.every((l) => l.trim().endsWith(':')))
+check('every student field has a value', idValues.length === idLabels.length)
+check('published student name is shown', idValues[0]?.trim().length > 0, idValues[0])
 check('photo placeholder present', (await page.locator('.id-photo').count()) === 1)
 check('ID card is a landmark with an accessible name',
   await page.locator('.id-card').evaluate((el) => !!el.getAttribute('aria-labelledby')))
@@ -153,13 +171,22 @@ const search = page.locator('.search__input')
 const cards = page.locator('.exp-card')
 check('search placeholder is correct',
   (await search.getAttribute('placeholder')) === 'Search Experiments...')
-check('all 3 experiments listed initially', (await cards.count()) === 3, `${await cards.count()}`)
+/*
+ * Counts are derived from what is published rather than from the seed.
+ * Supabase holds the real content now, so the number of experiments is an
+ * input, not a fixed expectation. The behaviour - filter, clear, Escape,
+ * empty state - is still asserted exactly.
+ */
+const totalCards = await cards.count()
+check('every published experiment is listed initially', totalCards >= 3, `${totalCards} cards`)
 
 await search.fill('regression')
 await page.waitForTimeout(250)
 check('filters to 1 result for "regression"', (await cards.count()) === 1, `${await cards.count()}`)
 check('clear button appears', await page.locator('.search__clear.is-visible').isVisible())
-check('result count announced', (await page.locator('.search__count').innerText()).includes('1 of 3'))
+check('result count announced',
+  (await page.locator('.search__count').innerText()).includes(`1 of ${totalCards}`),
+  await page.locator('.search__count').innerText())
 
 await search.fill('procedure')
 await page.waitForTimeout(250)
@@ -172,13 +199,13 @@ check('empty state has no cards', (await cards.count()) === 0)
 
 await page.locator('.search__clear').click()
 await page.waitForTimeout(250)
-check('clear button restores all results', (await cards.count()) === 3, `${await cards.count()}`)
+check('clear button restores all results', (await cards.count()) === totalCards, `${await cards.count()}`)
 
 await search.fill('visualisation')
 await page.waitForTimeout(200)
 await search.press('Escape')
 await page.waitForTimeout(250)
-check('Escape clears the search', (await cards.count()) === 3, `${await cards.count()}`)
+check('Escape clears the search', (await cards.count()) === totalCards, `${await cards.count()}`)
 
 /* ================================================== 6. ADD drawer */
 console.log('\n6. "+ ADD" experiment selection drawer')
@@ -186,7 +213,8 @@ await page.locator('.btn--add').click()
 await page.waitForTimeout(400)
 check('drawer opens', await page.locator('.drawer').isVisible())
 check('drawer is a modal dialog', (await page.locator('[role="dialog"][aria-modal="true"]').count()) === 1)
-check('drawer lists every experiment', (await page.locator('.drawer .pick').count()) === 3)
+check('drawer lists every experiment', (await page.locator('.drawer .pick').count()) === totalCards,
+  `${await page.locator('.drawer .pick').count()} vs ${totalCards}`)
 check('overlay is shown', await page.locator('.overlay').isVisible())
 
 /*
@@ -264,15 +292,29 @@ console.log('\n8. Preview to Overview transition')
 check('OVERVIEW call to action present', await page.locator('.overview-cta').isVisible())
 check('OVERVIEW label correct', (await page.locator('.overview-cta__title').innerText()) === 'OVERVIEW')
 await page.locator('.overview-cta').click()
-await page.waitForTimeout(600)
+/*
+ * The overview resolves its content asynchronously and shows a brief
+ * "Loading the experiment view" placeholder first. Waiting on the section
+ * list rather than a fixed delay keeps this deterministic on a slow
+ * connection and avoids a false failure.
+ */
+await page.waitForSelector('.section-list__head', { timeout: 15000 })
+await page.waitForSelector('.section-item', { timeout: 15000 })
 check('navigates to overview', page.url().endsWith('/experiments/exp-01/overview'), page.url())
 check('overview video is hover-to-play too', (await page.locator('.hover-video').count()) === 1)
 
 /* ================================================== 9. section list */
 console.log('\n9. Section list (A / B / C ...)')
 const letters = await page.locator('.section-item__letter').allInnerTexts()
-check('all seven sections listed', letters.length === 7, letters.join(''))
-check('letters are dynamic A..G', letters.join('') === 'ABCDEFG', letters.join(''))
+/*
+ * Letters must be generated from position, so the assertion is that they are
+ * a gapless A.. run, not that there happen to be seven of them. A published
+ * experiment with a different section count still has to pass.
+ */
+const expectedLetters = letters.map((_, index) => String.fromCharCode(65 + index))
+check('every section is listed', letters.length >= 1, `${letters.length} sections`)
+check('letters are dynamic and gapless',
+  letters.join('') === expectedLetters.join(''), `${letters.join('')} vs ${expectedLetters.join('')}`)
 check('EXPERIMENT heading shown', (await page.locator('.section-list__head').innerText()).includes('EXPERIMENT'))
 
 /* ================================================== 10. resources */
@@ -386,6 +428,18 @@ for (const vp of VIEWPORTS) {
   await page.setViewportSize({ width: vp.width, height: vp.height })
   for (const route of ROUTES.slice(0, 5)) {
     await page.goto(`${BASE}${route.path}`, { waitUntil: 'networkidle' })
+    /*
+     * A route that resolves its content asynchronously shows a brief loading
+     * placeholder. Measuring during that swap catches a half-laid-out document
+     * and reports a phantom overflow, so wait for the view to be populated
+     * before reading scrollWidth.
+     */
+    await page
+      .waitForFunction(() => !/Loading the .* view/.test(document.body.innerText), null, {
+        timeout: 15000,
+      })
+      .catch(() => {})
+    await page.waitForTimeout(250)
     const overflow = await page.evaluate(() => ({
       scrollW: document.documentElement.scrollWidth,
       clientW: document.documentElement.clientWidth,

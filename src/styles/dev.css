@@ -979,3 +979,170 @@
   transform: none;
   padding: 12%;
 }
+
+/* ==================================================================
+   Developer Mode access card
+
+   The in-page card that replaced the old window.prompt. It reuses
+   .dev-card, .dev-input, .dev-btn and .badge rather than introducing
+   its own look, so it reads as part of the existing product.
+
+   Positioned above the toggle in the bottom-right corner, mirroring how
+   .dev-toggle is placed, and rendered through a portal so no ancestor
+   transform can make it position against the page instead of the
+   viewport.
+   ================================================================== */
+.dev-access {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-drawer);
+  pointer-events: none;
+}
+
+.dev-access__scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(7, 18, 40, 0.35);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  pointer-events: auto;
+  animation: dev-fade var(--dur-2) var(--ease-out);
+}
+
+.dev-access__card {
+  /*
+   * Sits directly above the toggle, which is offset by
+   * calc(var(--sp-4) + 4.25rem). The extra clearance keeps the card clear
+   * of the pill rather than overlapping it.
+   */
+  position: absolute;
+  right: var(--sp-4);
+  bottom: calc(var(--sp-4) + 4.25rem + 2.75rem);
+  z-index: 1;
+
+  width: min(24rem, calc(100vw - var(--sp-6)));
+  max-height: calc(100dvh - var(--sp-6));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-shadow: var(--shadow-lg);
+  pointer-events: auto;
+  animation: dev-pop var(--dur-2) var(--ease-out);
+}
+
+/* Slide in from the toggle's edge on a phone, where it spans the width. */
+@media (max-width: 560px) {
+  .dev-access__card {
+    right: var(--sp-3);
+    left: var(--sp-3);
+    bottom: var(--sp-3);
+    width: auto;
+    max-height: min(80dvh, calc(100dvh - var(--sp-6)));
+  }
+}
+
+/* The one-time code is digits, so it is tracked out and centred. */
+.dev-access__code {
+  font-family: var(--font-mono);
+  font-size: var(--fs-lg);
+  letter-spacing: 0.35em;
+  text-align: center;
+}
+
+.dev-access__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  margin-left: auto;
+  color: var(--ink-500);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--r-pill);
+  cursor: pointer;
+  transition:
+    color var(--dur-2) var(--ease-out),
+    background-color var(--dur-2) var(--ease-out),
+    border-color var(--dur-2) var(--ease-out);
+}
+
+.dev-access__close:hover {
+  color: var(--ink-900);
+  background: var(--surface-2);
+  border-color: var(--line);
+}
+
+.dev-access__foot {
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--line);
+}
+
+.dev-access__owner {
+  padding: 0;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--ink-500);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.dev-access__owner:hover {
+  color: var(--ink-900);
+}
+
+/* ---------------------------------------------------------- request queue */
+
+.dev-access__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.dev-access__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+  padding: var(--sp-3);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+
+.dev-access__row--settled {
+  background: transparent;
+}
+
+.dev-access__who {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  font-size: var(--fs-sm);
+  color: var(--ink-700);
+}
+
+.dev-access__who > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Long addresses must not push the row wider than the card. */
+.dev-access__who strong,
+.dev-access__who span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dev-access__decision {
+  display: flex;
+  gap: var(--sp-2);
+  flex: none;
+}
