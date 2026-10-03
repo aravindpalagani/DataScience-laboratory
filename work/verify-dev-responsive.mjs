@@ -12,15 +12,12 @@ import { join } from 'node:path'
  * route into the editor.
  *
  * There is no bypass. The card resumes its step from localStorage, so seeding
- * the same key the real flow writes continues an approved request at the PIN
- * step, and the PIN is still verified by Postgres through redeem_dev_pin().
+ * step, and the PIN is still verified by Postgres through verify_dev_pin().
  *
- *   $env:DEV_ACCESS_REQUEST_ID = '<uuid of the approved request>'
- *   $env:DEV_ACCESS_PIN        = '<the PIN that was emailed>'
+ *   $env:DEV_ACCESS_PIN = '<the Developer Mode PIN>'
  */
-const REQUEST_ID = process.env.DEV_ACCESS_REQUEST_ID
 const ACCESS_PIN = process.env.DEV_ACCESS_PIN
-const canUnlock = Boolean(REQUEST_ID && ACCESS_PIN)
+const canUnlock = Boolean(ACCESS_PIN)
 
 const BASE = process.env.BASE_URL || 'http://localhost:4173'
 const SHOTS = join(process.cwd(), 'work', 'shots-dev')
@@ -52,16 +49,14 @@ const browser = await chromium.launch()
 
 /*
  * Developer Mode now opens only through an approved access request, so the
- * panel checks below need a real approved request and the PIN that was emailed
+ * panel checks below need the real Developer Mode PIN
  * for it. Without them the suite reports what it did verify and stops.
  *
- *   $env:DEV_ACCESS_REQUEST_ID = '<uuid of the approved request>'
- *   $env:DEV_ACCESS_PIN        = '<the PIN that was emailed>'
+ *   $env:DEV_ACCESS_PIN = '<the Developer Mode PIN>'
  */
 if (!canUnlock) {
   console.log('[SKIP] the editor checks need an approved access request.')
-  console.log("  $env:DEV_ACCESS_REQUEST_ID = '<uuid of the approved request>'")
-  console.log("  $env:DEV_ACCESS_PIN        = '<the PIN that was emailed>'")
+  console.log("  $env:DEV_ACCESS_PIN = '<the Developer Mode PIN>'")
   await browser.close()
   console.log(`\n${'='.repeat(50)}`)
   console.log(`${pass} passed, ${fail} failed`)
@@ -115,17 +110,7 @@ for (const vp of VIEWPORTS) {
   check('access card leaves a margin on phones', vp.width >= 560 || cardBox.x >= 8,
     `x=${cardBox.x}`)
 
-  /* Resume an approved request at the PIN step and redeem the emailed PIN. */
-  await page.evaluate(
-    ([id]) =>
-      window.localStorage.setItem(
-        'mbu-dslab.devaccess.v1',
-        JSON.stringify({ email: 'approved@mbu.edu.in', requestId: id, status: 'approved' }),
-      ),
-    [REQUEST_ID],
-  )
-  await page.reload({ waitUntil: 'networkidle' })
-  await page.waitForTimeout(600)
+  /* The card opens straight at the PIN step, so just unlock it. */
   await page.locator('.dev-toggle').click()
   await page.locator('.dev-access__card').waitFor({ timeout: 15000 })
   await page.locator('#dev-access-pin').fill(ACCESS_PIN)

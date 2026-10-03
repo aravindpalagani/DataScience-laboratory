@@ -1040,14 +1040,6 @@
   }
 }
 
-/* The one-time code is digits, so it is tracked out and centred. */
-.dev-access__code {
-  font-family: var(--font-mono);
-  font-size: var(--fs-lg);
-  letter-spacing: 0.35em;
-  text-align: center;
-}
-
 .dev-access__close {
   display: inline-flex;
   align-items: center;
@@ -1073,76 +1065,3 @@
   border-color: var(--line);
 }
 
-.dev-access__foot {
-  padding-top: var(--sp-3);
-  border-top: 1px solid var(--line);
-}
-
-.dev-access__owner {
-  padding: 0;
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  color: var(--ink-500);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  background: none;
-  border: 0;
-  cursor: pointer;
-}
-
-.dev-access__owner:hover {
-  color: var(--ink-900);
-}
-
-/* ---------------------------------------------------------- request queue */
-
-.dev-access__list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-}
-
-.dev-access__row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
-  flex-wrap: wrap;
-  padding: var(--sp-3);
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-}
-
-.dev-access__row--settled {
-  background: transparent;
-}
-
-.dev-access__who {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  min-width: 0;
-  font-size: var(--fs-sm);
-  color: var(--ink-700);
-}
-
-.dev-access__who > div {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-/* Long addresses must not push the row wider than the card. */
-.dev-access__who strong,
-.dev-access__who span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.dev-access__decision {
-  display: flex;
-  gap: var(--sp-2);
-  flex: none;
-}

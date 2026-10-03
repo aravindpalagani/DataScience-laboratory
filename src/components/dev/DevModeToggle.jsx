@@ -16,8 +16,8 @@ export default function DevModeToggle() {
 
   /*
    * Turning the mode off is always immediate. Turning it on opens the in-page
-   * access card, which asks for an email and a one-time code before any PIN is
-   * involved. There is deliberately no prompt() call anywhere in this path.
+   * access card, which asks for the Developer Mode PIN before anything is
+   * unlocked. There is deliberately no prompt() call anywhere in this path.
    */
   const handleToggle = () => {
     if (devMode) setDevMode(false)

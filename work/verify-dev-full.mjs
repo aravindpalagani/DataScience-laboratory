@@ -13,15 +13,12 @@ import { join } from 'node:path'
  * route into the editor.
  *
  * There is no bypass. The card resumes its step from localStorage, so seeding
- * the same key the real flow writes continues an approved request at the PIN
- * step, and the PIN is still verified by Postgres through redeem_dev_pin().
+ * step, and the PIN is still verified by Postgres through verify_dev_pin().
  *
- *   $env:DEV_ACCESS_REQUEST_ID = '<uuid of the approved request>'
- *   $env:DEV_ACCESS_PIN        = '<the PIN that was emailed>'
+ *   $env:DEV_ACCESS_PIN = '<the Developer Mode PIN>'
  */
-const REQUEST_ID = process.env.DEV_ACCESS_REQUEST_ID
 const ACCESS_PIN = process.env.DEV_ACCESS_PIN
-const canUnlock = Boolean(REQUEST_ID && ACCESS_PIN)
+const canUnlock = Boolean(ACCESS_PIN)
 
 const BASE = process.env.BASE_URL || 'http://localhost:4173'
 const SHOTS = join(process.cwd(), 'work', 'shots-dev')
@@ -100,20 +97,6 @@ const enableDev = async () => {
   const toggle = page.locator('.dev-toggle')
   if (await toggle.evaluate((el) => el.classList.contains('is-on'))) return
 
-  /*
-   * The toggle opens the in-page access card. There is no browser prompt and
-   * no owner route any more, so the suite resumes an approved request at the
-   * PIN step and submits the PIN that was actually emailed. Supabase verifies
-   * it through redeem_dev_pin(), as it does for everyone.
-   */
-  await page.evaluate(
-    ([id]) =>
-      window.localStorage.setItem(
-        'mbu-dslab.devaccess.v1',
-        JSON.stringify({ email: 'approved@mbu.edu.in', requestId: id, status: 'approved' }),
-      ),
-    [REQUEST_ID],
-  )
   await toggle.click()
   await page.locator('.dev-access__card').waitFor({ timeout: 15000 })
   await page.locator('#dev-access-pin').fill(ACCESS_PIN)
@@ -139,14 +122,13 @@ check('[1] every published experiment shown', (await page.locator('.exp-card').c
 
 /*
  * Developer Mode now opens only through an approved access request, so this
- * suite cannot unlock the editor unless a real approved request and its
+ * suite cannot unlock the editor unless the real Developer Mode PIN,
  * emailed PIN are supplied. Without them the checks that need the panel are
  * reported as skipped rather than failed.
  */
 if (!canUnlock) {
   console.log('\n[SKIP] the editor checks need an approved access request.')
-  console.log("  $env:DEV_ACCESS_REQUEST_ID = '<uuid of the approved request>'")
-  console.log("  $env:DEV_ACCESS_PIN        = '<the PIN that was emailed>'")
+  console.log("  $env:DEV_ACCESS_PIN = '<the Developer Mode PIN>'")
   await browser.close()
   console.log(`\n${'='.repeat(58)}`)
   console.log(`${pass} passed, ${fail} failed`)
@@ -165,7 +147,7 @@ check('[2] manage-content button appears', (await page.locator('.dev-ribbon butt
  * session - only the laboratory PIN, which the suite already has.
  *
  * The in-browser PIN editor is gone: the PIN lives in Supabase and is
- * verified by redeem_dev_pin(). What matters here is that unlocking is
+ * verified by verify_dev_pin(). What matters here is that unlocking is
  * gated, that a wrong PIN is refused and reported, and that the flow never
  * uses a browser prompt.
  * ==================================================================== */

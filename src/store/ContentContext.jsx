@@ -188,10 +188,9 @@ export function ContentProvider({ children }) {
    * Hands the interface over to Developer Mode.
    *
    * This performs no verification of its own, by design. It is only ever called
-   * once a server decision has come back - redeemAccessPin() for an approved
-   * access request, or the original verify_dev_pin() for the laboratory owner -
-   * so there is no route from this function to an unlocked editor that bypasses
-   * Postgres.
+   * once a server decision has come back - verifyDevPin(), which asks Postgres
+   * through public.verify_dev_pin() - so there is no route from this function to
+   * an unlocked editor that bypasses Postgres.
    *
    * Unlocking the interface is still not the same as being allowed to write.
    * Saves continue to require a signed-in administrator session, which is what
