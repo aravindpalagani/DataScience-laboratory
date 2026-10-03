@@ -260,7 +260,7 @@ export async function requestOtp(email) {
     status: 'otp',
   })
 
-  return { ok: true, masked: maskEmail(address) }
+  return { ok: true, otpId: result.otp_id ?? null, masked: maskEmail(address) }
 }
 
 /**
