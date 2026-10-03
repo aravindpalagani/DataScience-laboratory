@@ -29,7 +29,56 @@ const SERVICE_ROLE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
 const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY')
 const MAIL_FROM = Deno.env.get('MAIL_FROM') || 'MBU Data Science Laboratory <onboarding@resend.dev>'
 
+const RESEND_ENDPOINT = 'https://api.resend.com/emails'
+
 const CORES = 'https://your-project.supabase.co'
+
+/*
+ * Temporary observability. Supabase showed only "booted" / "shutdown" for a
+ * failure that was in fact a handled 502, which made the cause invisible.
+ *
+ * These lines carry the action, the HTTP status and a message. They never
+ * carry the one-time code, an access PIN, a password or any secret: every
+ * string that reaches a log passes through redact() first.
+ */
+function log(event, fields = {}) {
+  console.error(JSON.stringify({ event, ...fields }))
+}
+
+/** Removes any known secret from a string before it is logged or returned. */
+function redact(value) {
+  let out = value === undefined || value === null ? '' : String(value)
+  for (const secret of [RESEND_API_KEY, SERVICE_ROLE]) {
+    if (secret && secret.length > 8) out = out.split(secret).join('[redacted]')
+  }
+  /* Belt and braces: never let a bearer token or a key-shaped blob through. */
+  out = out.replace(/Bearer\s+\S+/gi, 'Bearer [redacted]')
+  out = out.replace(/\b(?:re|whsec)_[A-Za-z0-9_]{8,}\b/g, '[redacted]')
+  return out
+}
+
+/** Safe one-line form of an unknown thrown value. */
+function safeText(cause) {
+  if (!cause) return 'unknown'
+  const text = cause instanceof Error ? cause.message : String(cause)
+  return redact(text).slice(0, 300)
+}
+
+/**
+ * Reports which secrets are present, by name only.
+ *
+ * Booleans only. A missing secret is the most likely cause of a mail failure
+ * and it was previously invisible, because a missing secret produces no error
+ * anywhere.
+ */
+function secretPresence() {
+  return {
+    SUPABASE_URL: Boolean(SUPABASE_URL),
+    SUPABASE_SERVICE_ROLE_KEY: Boolean(SERVICE_ROLE),
+    RESEND_API_KEY: Boolean(RESEND_API_KEY),
+    MAIL_FROM: Boolean(Deno.env.get('MAIL_FROM')),
+  }
+}
 
 /** Six digits: short enough to read off an email, random enough at this rate. */
 function sixDigitCode() {
@@ -43,7 +92,20 @@ function json(body, status = 200) {
     headers: {
       'Content-Type': 'application/json',
       'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+      /*
+       * x-application-name is sent by the shared Supabase client in
+       * src/lib/supabase.js, so it rides along on function calls too. Without
+       * it listed here the browser rejects the preflight before the request is
+       * ever made, which surfaced as:
+       *
+       *   Request header field x-application-name is not allowed by
+       *   Access-Control-Allow-Headers in preflight response
+       *
+       * The headers the Supabase SDK itself requires are kept exactly as they
+       * were; this only adds the one the client also sends.
+       */
+      'Access-Control-Allow-Headers':
+        'authorization, x-client-info, apikey, content-type, x-application-name',
       'Access-Control-Allow-Methods': 'POST, OPTIONS',
     },
   })
@@ -55,24 +117,60 @@ function json(body, status = 200) {
  */
 async function sendMail({ to, subject, text, html }) {
   if (!RESEND_API_KEY) {
-    return { ok: false, error: 'RESEND_API_KEY is not configured on the function.' }
+    log('send-otp:resend-missing-key', { status: null })
+    return {
+      ok: false,
+      status: null,
+      error:
+        'The mail provider key is not configured on this function. ' +
+        'Set it with: supabase secrets set RESEND_API_KEY=<your Resend key>',
+    }
   }
 
-  const response = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${RESEND_API_KEY}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ from: MAIL_FROM, to: [to], subject, text, html }),
-  })
+  /*
+   * The provider's own complaint is the most useful thing we can report - an
+   * unverified or malformed sender, a suppressed recipient, a quota problem.
+   * Previously only a generic 502 came back, so none of it was visible.
+   */
+  let response
+  try {
+    response = await fetch(RESEND_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${RESEND_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ from: MAIL_FROM, to: [to], subject, text, html }),
+    })
+  } catch (cause) {
+    /* Network-level failure: DNS, TLS, or blocked egress from the runtime. */
+    const detail = safeText(cause)
+    log('send-otp:resend-network-error', { status: null, message: detail })
+    return {
+      ok: false,
+      status: null,
+      error: `Could not reach the mail provider: ${detail}`,
+    }
+  }
 
   if (!response.ok) {
-    const detail = await response.text()
-    return { ok: false, error: `Mail provider refused the message: ${detail.slice(0, 200)}` }
+    let detail = ''
+    try {
+      detail = await response.text()
+    } catch {
+      detail = '(empty response body)'
+    }
+    const safe = redact(detail).slice(0, 300)
+    log('send-otp:resend-rejected', { status: response.status, message: safe })
+    return {
+      ok: false,
+      status: response.status,
+      error: `Mail provider refused the message (HTTP ${response.status}): ${safe}`,
+    }
   }
 
-  return { ok: true }
+  log('send-otp:resend-accepted', { status: response.status })
+  return { ok: true, status: response.status }
 }
 
 const shell = (title, body, action) => `<!doctype html>
@@ -122,7 +220,10 @@ Deno.serve(async (request) => {
 
   /* ------------------------------------------------------------ send an OTP */
   if (action === 'send-otp') {
+    log('send-otp:received', { secrets: secretPresence() })
+
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      log('send-otp:invalid-email', { status: 400 })
       return json({ ok: false, message: 'Enter a valid email address.' }, 400)
     }
 
@@ -131,6 +232,9 @@ Deno.serve(async (request) => {
     /*
      * Postgres hashes the code. If this call fails we stop, because a code
      * nobody can verify is worse than no code at all.
+     *
+     * store_dev_otp is the custom RPC, not any Supabase Auth email flow: the
+     * code is stored as a crypt() hash and verified later by verify_dev_otp.
      */
     const { data: stored, error: storeError } = await service.rpc('store_dev_otp', {
       p_email: email,
@@ -139,10 +243,13 @@ Deno.serve(async (request) => {
     })
 
     if (storeError) {
+      const detail = redact(storeError.message ?? '').slice(0, 300)
+      log('send-otp:store-failed', { status: 429, message: detail })
       return json(
-        { ok: false, message: /rate limit|too many/i.test(storeError.message)
+        { ok: false, message: /rate limit|too many/i.test(detail)
             ? 'Too many codes requested for this address. Try again later.'
-            : 'Could not start the sign-in. Try again shortly.' },
+            : 'Could not start the sign-in. Try again shortly.',
+          detail },
         429,
       )
     }
@@ -154,11 +261,14 @@ Deno.serve(async (request) => {
      * from the result, not from the error.
      */
     if (stored?.ok === false) {
+      log('send-otp:store-refused', { status: 429, message: stored?.message ?? '' })
       return json(
         { ok: false, message: 'Too many codes requested for this address. Try again later.' },
         429,
       )
     }
+
+    log('send-otp:code-stored', { status: 200 })
 
     const mail = await sendMail({
       to: email,
@@ -174,10 +284,16 @@ Deno.serve(async (request) => {
     })
 
     if (!mail.ok) {
-      return json({ ok: false, message: 'The code could not be emailed. Try again shortly.' }, 502)
+      /*
+       * The provider's real complaint is passed to the browser so an
+       * unverified sender or a bad address can be fixed from the UI, instead of
+       * the generic "could not be emailed" this used to return.
+       */
+      return json({ ok: false, message: mail.error, provider: 'resend' }, 502)
     }
 
     // The code itself is never in this response.
+    log('send-otp:complete', { status: 200 })
     return json({ ok: true, otp_id: stored?.otp_id ?? null })
   }
 

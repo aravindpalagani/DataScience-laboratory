@@ -126,6 +126,60 @@ function describeAccessError(error) {
   return describeSupabaseError(error)
 }
 
+/**
+ * Reads the real reason out of an Edge Function failure.
+ *
+ * When an Edge Function answers with a non-2xx status, supabase-js throws a
+ * FunctionsHttpError whose message is the fixed string
+ * "Edge Function returned a non-2xx status code" and whose `context` is the
+ * untouched Response object - the body was never read. Passing only that
+ * message on is what hid the server's actual complaint, so the real body is
+ * read here and surfaced instead.
+ *
+ * Never throws: a body that has already been consumed, or that is not JSON,
+ * falls back to the status code alone.
+ */
+async function readFunctionError(error) {
+  const context = error?.context
+  const status = typeof context?.status === 'number' ? context.status : null
+
+  /* context is the raw Response, so its body still has to be read. */
+  if (context && typeof context.text === 'function') {
+    try {
+      const raw = await context.text()
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw)
+          const message = parsed?.message ?? parsed?.error
+          if (message) return { status, message: String(message) }
+        } catch {
+          /* not JSON - fall back to the raw text */
+        }
+        return { status, message: raw.slice(0, 300) }
+      }
+    } catch {
+      /* body already consumed */
+    }
+  }
+
+  /* Some paths hand back an already-parsed object rather than a Response. */
+  if (context && typeof context === 'object' && !Array.isArray(context)) {
+    const message = context.message ?? context.error
+    if (typeof message === 'string') return { status, message }
+  }
+
+  if (error?.message && !/non-2xx status code/i.test(error.message)) {
+    return { status, message: error.message }
+  }
+
+  return {
+    status,
+    message: status
+      ? `The server returned an error (HTTP ${status}).`
+      : 'The server refused the request.',
+  }
+}
+
 /* ------------------------------------------------------------- edge function */
 
 /**
@@ -146,7 +200,13 @@ async function callFunction(action, payload = {}) {
   })
 
   if (error) {
-    return { ok: false, message: describeAccessError(error) }
+    /*
+     * The function's own message is shown rather than the SDK's generic one,
+     * so a rejected sender or a missing secret says so instead of leaving the
+     * developer guessing.
+     */
+    const { status, message } = await readFunctionError(error)
+    return { ok: false, message, status }
   }
 
   const result = data ?? {}
