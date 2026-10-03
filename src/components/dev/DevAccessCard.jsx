@@ -124,7 +124,7 @@ export default function DevAccessCard({ open, onClose }) {
         setError(result.message)
         return
       }
-      setOtpId(null)
+      setOtpId(result.otpId)
       setStep(STEP_OTP)
       setMessage(`A six-digit code is on its way to ${result.masked}.`)
     })
@@ -157,6 +157,7 @@ export default function DevAccessCard({ open, onClose }) {
         setError(result.message)
         return
       }
+      setOtpId(result.otpId)
       setOtp('')
       setMessage(`A new code is on its way to ${result.masked}.`)
     })
