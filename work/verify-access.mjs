@@ -191,9 +191,12 @@ if (functionReachable === false) {
   await page.locator('.dev-access__card button', { hasText: 'Send OTP' }).click()
   await page.waitForTimeout(3000)
   const sendText = await page.locator('.dev-access__card').innerText()
+  // Case-insensitive: the server's wording varies ("Could not store OTP: ..."
+  // vs "could not"), and a casing mismatch must not read as "no outcome".
+  const sendLow = sendText.toLowerCase()
   check('the send step reports an outcome',
-    sendText.includes('code is on its way') || sendText.includes('could not') ||
-    sendText.includes('Try again') || sendText.includes('Too many'))
+    sendLow.includes('code is on its way') || sendLow.includes('could not') ||
+    sendLow.includes('try again') || sendLow.includes('too many'))
 }
 await page.screenshot({ path: join(SHOTS, 'access-2-send.png') })
 

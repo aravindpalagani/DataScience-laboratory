@@ -243,14 +243,30 @@ Deno.serve(async (request) => {
     })
 
     if (storeError) {
-      const detail = redact(storeError.message ?? '').slice(0, 300)
-      log('send-otp:store-failed', { status: 429, message: detail })
+      /*
+       * A raised error here is a real database failure, not the rate limit:
+       * store_dev_otp returns {ok:false} for a refused limit rather than
+       * raising, precisely so the counter is not rolled back.
+       *
+       * The previous wording ("Could not start the sign-in. Try again
+       * shortly.") hid the actual failure completely, so the database's own
+       * message is now surfaced, redacted and truncated.
+       */
+      const detail = redact(storeError.message ?? 'unknown error').slice(0, 300)
+      const isRateLimit = /rate limit|too many/i.test(detail)
+
+      if (isRateLimit) {
+        log('send-otp:store-rate-limited', { status: 429, message: detail })
+        return json(
+          { ok: false, message: 'Too many codes requested for this address. Try again later.' },
+          429,
+        )
+      }
+
+      log('send-otp:store-failed', { status: 500, message: detail })
       return json(
-        { ok: false, message: /rate limit|too many/i.test(detail)
-            ? 'Too many codes requested for this address. Try again later.'
-            : 'Could not start the sign-in. Try again shortly.',
-          detail },
-        429,
+        { ok: false, message: `Could not store OTP: ${detail}`, detail, provider: 'postgres' },
+        500,
       )
     }
 

@@ -1,12 +1,13 @@
 /**
- * Behaviour verification for supabase/migrations/001_dev_access.sql.
+ * Behaviour verification for every file in supabase/migrations/.
  *
- * Runs the migration against a throwaway in-memory PGlite database - a real
+ * Runs the migrations against a throwaway in-memory PGlite database - a real
  * PostgreSQL engine running locally. This never touches Supabase.
  *
  * The auth schema, the Supabase roles and is_admin() are stubbed, because the
- * migration depends on them and the real ones are not present in a bare
- * database.
+ * migrations depend on them and the real ones are not present in a bare
+ * database. pgcrypto is installed in `extensions`, which is where Supabase
+ * puts it, so unqualified pgcrypto calls genuinely fail here as they do live.
  *
  *   node work/verify-migration-behaviour.mjs
  */
@@ -14,7 +15,7 @@
 import { PGlite } from '@electric-sql/pglite'
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto'
 import { citext } from '@electric-sql/pglite/contrib/citext'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 
 const db = await new PGlite({ extensions: { pgcrypto, citext } })
 
@@ -25,6 +26,15 @@ await db.exec(`
     if not exists (select 1 from pg_roles where rolname='service_role') then create role service_role nologin bypassrls; end if;
   end $$;
   create schema if not exists auth;
+  /*
+   * PRODUCTION SHAPE. Supabase installs pgcrypto in the extensions schema,
+   * not in public, and every function here runs with search_path = public.
+   * Installing pgcrypto into public (what this harness used to do) hides that
+   * mismatch and lets unqualified crypt()/gen_salt()/gen_random_bytes()
+   * resolve when they cannot in production. Do not "simplify" this back.
+   */
+  create schema if not exists extensions;
+  create extension if not exists pgcrypto with schema extensions;
   create or replace function auth.role() returns text language sql stable
     as $$ select current_setting('request.jwt.claim.role', true) $$;
   create or replace function auth.jwt() returns jsonb language sql stable
@@ -33,7 +43,19 @@ await db.exec(`
     as $$ select false $$;
 `)
 
-await db.exec(readFileSync('supabase/migrations/001_dev_access.sql', 'utf8'))
+/*
+ * Apply every migration in filename order, exactly as production does. Loading
+ * only 001 leaves the function bodies that 002 repairs unverified.
+ */
+const migrations = readdirSync('supabase/migrations')
+  .filter((f) => f.endsWith('.sql'))
+  .sort()
+
+for (const file of migrations) {
+  await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
+}
+console.log(`migrations applied: ${migrations.join(', ')}`)
+console.log('')
 
 let pass = 0
 let fail = 0
@@ -64,6 +86,64 @@ const call = async (fn, args = []) => {
     return { ok: false, message: `RAISED: ${e.message}` }
   }
 }
+
+/*
+ * ---------------------------------------------------------------------------
+ * pgcrypto schema resolution
+ *
+ * These run first. Production failed with
+ *   function gen_salt(unknown, integer) does not exist
+ * because the functions run with `set search_path = public` while Supabase
+ * keeps pgcrypto in `extensions`. The rest of this suite is meaningless unless
+ * the harness reproduces that, so the first check below asserts it does.
+ * ---------------------------------------------------------------------------
+ */
+
+const PGCRYPTO = ['crypt', 'gen_salt', 'gen_random_bytes']
+
+{
+  const { rows } = await db.query(`
+    select n.nspname as schema, count(*)::int as n
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where p.proname = any ($1) group by 1 order by 1`, [PGCRYPTO])
+  const schemas = rows.map((r) => r.schema)
+  check('pgcrypto is in extensions, matching Supabase',
+    schemas.includes('extensions'), schemas.join(', '))
+  check('pgcrypto is NOT reachable from a bare public search_path',
+    !schemas.includes('public'), schemas.join(', '))
+}
+
+/*
+ * Runtime, not source text: 001's bodies are superseded by 002, so what matters
+ * is the definition actually installed in the database right now.
+ */
+{
+  const { rows } = await db.query(`
+    select p.proname, p.prosrc
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and p.proname in ('store_dev_otp','approve_dev_request','verify_dev_otp',
+                        'redeem_dev_pin','reject_dev_request','dev_throttle',
+                        'list_dev_access_requests')`)
+  const bare = []
+  for (const r of rows) {
+    // prosrc includes the function's own SQL comments; they do not execute.
+    const body = r.prosrc.replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '')
+    for (const fn of PGCRYPTO) {
+      const re = new RegExp(`(?<![\\w.])${fn}\\s*\\(`, 'g')
+      let m
+      while ((m = re.exec(body)) !== null) {
+        if (!/extensions\.\s*$/.test(body.slice(0, m.index))) {
+          bare.push(`${r.proname}: ${m[0].trim()}`)
+        }
+      }
+    }
+  }
+  check('no installed function calls pgcrypto without the extensions. prefix',
+    bare.length === 0, `${bare.join(' | ')} (inspected ${rows.length} functions)`)
+}
+
+console.log('')
 
 const newRequest = async (email) =>
   (await db.query(

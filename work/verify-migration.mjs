@@ -1,5 +1,5 @@
 ﻿/*
- * Runs supabase/migrations/001_dev_access.sql against a throwaway in-memory
+ * Runs every file in supabase/migrations/ against a throwaway in-memory
  * PGlite database - a real PostgreSQL engine running locally.
  *
  * This does NOT touch Supabase. It exists to prove the migration parses and
@@ -10,7 +10,7 @@
 import { PGlite } from '@electric-sql/pglite'
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto'
 import { citext } from '@electric-sql/pglite/contrib/citext'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 
 const db = await new PGlite({ extensions: { pgcrypto, citext } })
 
@@ -26,6 +26,10 @@ await db.exec(`
 // Stand-ins for the Supabase auth helpers the migration depends on.
 await db.exec(`
   create schema if not exists auth;
+  create schema if not exists extensions;
+  -- Supabase keeps pgcrypto in extensions, and every migrated function runs
+  -- with search_path = public, so install it there rather than in public.
+  create extension if not exists pgcrypto with schema extensions;
   create or replace function auth.role() returns text language sql stable as $$ select current_setting('request.jwt.claim.role', true) $$;
   create or replace function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb) $$;
 `)
@@ -36,12 +40,22 @@ await db.exec(`
   create or replace function public.is_admin() returns boolean language sql stable as $$ select false $$;
 `)
 
-const sql = readFileSync('supabase/migrations/001_dev_access.sql', 'utf8')
+/*
+ * Every migration, in filename order, exactly as production applies them, so a
+ * syntax error in a repair migration cannot hide behind a load of 001 only.
+ */
+const migrationFiles = readdirSync('supabase/migrations')
+  .filter((f) => f.endsWith('.sql'))
+  .sort()
+
+const sql = migrationFiles
+  .map((f) => readFileSync(`supabase/migrations/${f}`, 'utf8'))
+  .join('\n\n')
 
 let ok = true
 try {
   await db.exec(sql)
-  console.log('MIGRATION APPLIED CLEANLY (local PGlite, not Supabase)')
+  console.log(`MIGRATIONS APPLIED CLEANLY (local PGlite, not Supabase): ${migrationFiles.join(', ')}`)
 } catch (e) {
   ok = false
   console.log('MIGRATION FAILED:', e.message)
