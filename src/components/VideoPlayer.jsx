@@ -9,7 +9,15 @@ import Icon from './Icon.jsx'
  * keyboard support and assistive-technology labelling for free, and it behaves
  * exactly as the operating system expects.
  */
-export default function VideoPlayer({ src, sources, poster, title }) {
+export default function VideoPlayer({
+  src,
+  sources,
+  poster,
+  title,
+  hint = 'Lesson video',
+  caption,
+  label = 'Lesson video',
+}) {
   const [ref, inView] = useInView({ rootMargin: '200px 0px' })
 
   const mediaSources = sources?.length ? sources : [{ src, type: 'video/mp4' }]
@@ -20,7 +28,7 @@ export default function VideoPlayer({ src, sources, poster, title }) {
         <span className="player__title">{title}</span>
         <span className="player__hint">
           <Icon name="play" size={11} />
-          Lesson video
+          {hint}
         </span>
       </div>
 
@@ -29,7 +37,7 @@ export default function VideoPlayer({ src, sources, poster, title }) {
         preload={inView ? 'metadata' : 'none'}
         poster={poster}
         playsInline
-        aria-label={`Lesson video: ${title}`}
+        aria-label={`${label}: ${title}`}
       >
         {inView &&
           mediaSources.map((source) => (
@@ -38,6 +46,8 @@ export default function VideoPlayer({ src, sources, poster, title }) {
         Your browser does not support embedded video. Use the link below to open
         the recording directly.
       </video>
+
+      {caption && <figcaption className="player__caption mono">{caption}</figcaption>}
     </figure>
   )
 }

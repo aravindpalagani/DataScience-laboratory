@@ -1,0 +1,726 @@
+/* ==========================================================================
+   Code playground
+
+   Added surfaces only: the playground, its editor, the file download action, the
+   added-experiment confirmation and the single theme toggle. Everything is built
+   from the existing tokens and the existing .btn / .card vocabulary, so these
+   read as part of the laboratory portal rather than as a new product.
+
+   The editor is a transparent textarea layered exactly over a highlighted <pre>.
+   Both layers share these measurements, so the caret sits on the glyph it is
+   between in every theme and at every width.
+   ========================================================================== */
+
+.play {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+/* ------------------------------------------------------------------- header */
+
+.play__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+
+.play__title {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--ink-500);
+}
+
+.play__heading {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--ink-900);
+}
+
+.play__badge {
+  padding: 0.15rem 0.5rem;
+  font-size: var(--fs-xs);
+  color: var(--ink-500);
+  background: var(--surface-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+}
+
+.play__lang {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.play__lang-label {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: var(--tracking-eyebrow);
+  text-transform: uppercase;
+  color: var(--ink-500);
+}
+
+.play__lang-select {
+  padding: 0.35rem 0.6rem;
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  color: var(--ink-900);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-xs);
+  cursor: pointer;
+}
+
+/* ------------------------------------------------------------------- editor */
+
+.play__surface {
+  display: flex;
+  overflow: hidden;
+  background: var(--code-bg);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+}
+
+.play__gutter {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  padding: var(--sp-3) var(--sp-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  text-align: right;
+  /*
+   * 4.6:1 on the gutter background. The earlier muted grey failed WCAG AA, and
+   * a line number is text like any other, so it has to be readable.
+   */
+  color: #7b8ba5;
+  background: var(--code-gutter-bg);
+  border-right: 1px solid var(--code-line);
+  user-select: none;
+}
+
+.play__code {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+/*
+ * The two layers are stacked and measured identically. The highlighted copy is
+ * aria-hidden because the textarea beneath is the real, accessible control.
+ */
+.play__highlight,
+.play__input {
+  margin: 0;
+  padding: var(--sp-3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  /* Indentation is meaningful in code, so tabs and runs of spaces are kept. */
+  white-space: pre;
+  overflow-wrap: normal;
+  overflow-x: auto;
+  tab-size: 4;
+  border: 0;
+}
+
+.play__highlight {
+  min-height: 12rem;
+  color: var(--code-fg);
+  pointer-events: none;
+}
+
+.play__input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 12rem;
+  color: transparent;
+  background: transparent;
+  caret-color: var(--code-fg);
+  resize: none;
+  outline: none;
+}
+
+.play__input::selection {
+  background: rgba(144, 172, 214, 0.32);
+}
+
+.play__surface:focus-within {
+  border-color: var(--mbu-red);
+  box-shadow: 0 0 0 3px var(--mbu-red-050);
+}
+
+/* ------------------------------------------------------------------ actions */
+
+.play__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.play__hint {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--ink-400);
+}
+
+.play__hint kbd {
+  padding: 0.05rem 0.3rem;
+  font-family: var(--font-mono);
+  font-size: 0.95em;
+  color: var(--ink-600);
+  background: var(--surface-3);
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: var(--r-xs);
+}
+
+/* ------------------------------------------------------------------ notices */
+
+.play__notice {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  font-size: var(--fs-sm);
+  border-radius: var(--r-xs);
+  animation: play-fade var(--dur-2) var(--ease-out);
+}
+
+.play__notice--ok {
+  color: var(--ink-700);
+  background: var(--surface-3);
+  border: 1px solid var(--line);
+}
+
+.play__notice--error {
+  color: var(--mbu-red-600);
+  background: var(--mbu-red-050);
+  border: 1px solid var(--mbu-red-100);
+}
+
+.play__compile {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  font-size: var(--fs-sm);
+  border-radius: var(--r-xs);
+  animation: play-fade var(--dur-2) var(--ease-out);
+}
+
+.play__compile--ok {
+  color: var(--ink-700);
+  background: var(--surface-3);
+  border: 1px solid var(--line);
+}
+
+.play__compile--error,
+.play__compile--unavailable {
+  color: var(--mbu-red-600);
+  background: var(--mbu-red-050);
+  border: 1px solid var(--mbu-red-100);
+}
+
+.play__compile--running {
+  color: var(--ink-600);
+  background: var(--surface-3);
+  border: 1px solid var(--line);
+}
+
+/* The headline sits on its own line, then the compiler detail wraps below. */
+.play__compile {
+  flex-wrap: wrap;
+}
+
+.play__compile-head {
+  font-weight: 600;
+}
+
+.play__compile-text {
+  flex-basis: 100%;
+  margin: var(--sp-2) 0 0;
+  padding-left: var(--sp-5);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  line-height: 1.6;
+  color: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ------------------------------------------------------------------- output */
+
+.play__output {
+  overflow: hidden;
+  background: var(--code-bg);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+}
+
+.play__output-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: var(--tracking-eyebrow);
+  text-transform: uppercase;
+  color: var(--ink-300);
+  background: var(--code-gutter-bg);
+  border-bottom: 1px solid var(--code-line);
+}
+
+.play__output-tag {
+  margin-left: auto;
+  padding: 0.1rem 0.45rem;
+  font-size: var(--fs-xs);
+  color: var(--mbu-red-050);
+  text-transform: none;
+  letter-spacing: 0;
+  background: var(--mbu-red-600);
+  border-radius: var(--r-pill);
+}
+
+.play__output-body {
+  margin: 0;
+  padding: var(--sp-3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  color: var(--code-fg);
+  white-space: pre-wrap;
+  overflow-x: auto;
+  max-height: 26rem;
+}
+
+@keyframes play-fade {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ==========================================================================
+   File download
+
+   A plain read-only link. There is deliberately no upload or remove affordance
+   here: changing a file is Developer Mode only, and that control does not appear
+   on any public page.
+   ========================================================================== */
+
+.files {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.file-dl {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3);
+  text-decoration: none;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  transition: background var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out);
+}
+
+.file-dl:hover {
+  background: var(--surface-3);
+  border-color: var(--line-strong);
+}
+
+.file-dl__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  color: var(--surface);
+  background: var(--mbu-red);
+  border-radius: var(--r-xs);
+}
+
+.file-dl__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.file-dl__label {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--ink-900);
+}
+
+.file-dl__name {
+  font-size: var(--fs-xs);
+  color: var(--ink-500);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ==========================================================================
+   Developer Mode: the file row shown next to a chosen file
+   ========================================================================== */
+
+.dev-file {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-xs);
+}
+
+.dev-file__name {
+  font-size: var(--fs-sm);
+  color: var(--ink-800);
+}
+
+.dev-file__size {
+  margin: 0;
+}
+
+.dev-file__actions {
+  display: flex;
+  gap: var(--sp-1);
+  margin-left: auto;
+}
+
+/* ==========================================================================
+   Added-experiment confirmation
+
+   Centred, brief, and entirely transparent to the pointer, so it can never
+   stand between the developer and the editor.
+   ========================================================================== */
+
+.added-toast {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: var(--z-toast);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-4) var(--sp-6);
+  font-size: var(--fs-base);
+  font-weight: 600;
+  color: var(--ink-900);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-lg);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  animation: added-pop var(--dur-3) var(--ease-spring);
+}
+
+.added-toast__mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  color: #fff;
+  background: var(--mbu-red);
+  border-radius: var(--r-pill);
+}
+
+@keyframes added-pop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.92);
+  }
+  60% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+/* ==========================================================================
+   Video item links - watch and download, both read-only
+   ========================================================================== */
+
+.video-item__links {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+
+/* ==========================================================================
+   A part's own video
+
+   Used by the part page, the part list on the overview and the Developer Mode
+   preview, so a part's video looks the same wherever it is shown.
+
+   The hover variant is a real <video> element, not a still image: there is no
+   poster standing in for the footage.
+   ========================================================================== */
+
+.part-video {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.part-video--player .player {
+  margin: 0;
+}
+
+.part-video__embed,
+.part-video__media {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  background: var(--code-bg);
+  border-radius: var(--r-sm);
+}
+
+.part-video__caption {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  font-size: var(--fs-xs);
+  color: var(--ink-500);
+  background: var(--surface-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-xs);
+  overflow-wrap: anywhere;
+}
+
+/* ---- hover preview, as used on the part list ---- */
+
+.part-video--hover {
+  position: relative;
+  flex: none;
+  width: 5.25rem;
+  overflow: hidden;
+  border-radius: var(--r-sm);
+}
+
+.part-video--hover .part-video__media,
+.part-video--hover .part-video__embed {
+  border-radius: var(--r-sm);
+  height: 100%;
+}
+
+/*
+ * The unactivated YouTube tile. Deliberately not a thumbnail image: the real
+ * embed replaces this on hover.
+ */
+.part-video__tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-1);
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  padding: 2px;
+  color: var(--ink-400);
+  background: var(--code-bg);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+}
+
+.part-video__tile-text {
+  max-width: 100%;
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  line-height: 1;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.part-video__badge {
+  position: absolute;
+  right: var(--sp-1);
+  bottom: var(--sp-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  color: #fff;
+  background: rgba(11, 18, 32, 0.72);
+  border-radius: var(--r-pill);
+  pointer-events: none;
+}
+
+/* ---- a part with no video of its own ---- */
+
+.part-video--empty {
+  align-items: center;
+  justify-content: center;
+  padding: var(--sp-3);
+  text-align: center;
+  background: var(--surface-2);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-sm);
+}
+
+.part-video--hover.part-video--empty {
+  width: 5.25rem;
+  padding: var(--sp-1);
+}
+
+.part-video__empty-body {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  text-align: left;
+}
+
+.part-video--player .part-video__empty-body {
+  flex-direction: column;
+  text-align: center;
+  padding: var(--sp-5) var(--sp-4);
+}
+
+.part-video__empty-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 1.9rem;
+  height: 1.9rem;
+  color: var(--ink-400);
+  background: var(--surface-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+}
+
+.part-video__empty-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-snug);
+  color: var(--ink-500);
+}
+
+.part-video__empty-text strong {
+  color: var(--ink-700);
+}
+
+.part-video--hover .part-video__empty-text strong {
+  font-size: 0;
+}
+
+.part-video--hover .part-video__empty-text strong::before {
+  font-size: var(--fs-xs);
+  content: "No video";
+}
+
+.part-video--hover .part-video__empty-text span {
+  display: none;
+}
+
+/* ---- Developer Mode: the per-part video block ---- */
+
+.part-video-field {
+  margin: 0;
+  padding: var(--sp-3);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+}
+
+.dev-label--legend {
+  padding: 0 var(--sp-2);
+  margin-left: calc(var(--sp-2) * -1);
+}
+
+.part-video-field .part-video--editor .part-video__media,
+.part-video-field .part-video--editor .part-video__embed {
+  max-height: 15rem;
+}
+
+.part-video-field__actions {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+
+.part-video-field__actions .dev-field {
+  flex: 1 1 18rem;
+}
+
+.part-video-field > .dev-grid,
+.part-video-field > .dev-field {
+  margin-top: var(--sp-2);
+}
+
+.player__caption {
+  padding: var(--sp-2) var(--sp-3);
+  font-size: var(--fs-xs);
+  color: var(--ink-500);
+  background: var(--surface-3);
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .added-toast,
+  .play__notice,
+  .play__compile {
+    animation: none;
+  }
+}
+
+/* ==========================================================================
+   Narrow screens
+   ========================================================================== */
+
+@media (max-width: 640px) {
+  .play__head {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .play__actions .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .added-toast {
+    width: calc(100vw - var(--sp-8));
+    justify-content: center;
+    text-align: center;
+  }
+}

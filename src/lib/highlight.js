@@ -14,6 +14,19 @@ import { escapeHtml } from './format.js'
 import 'prismjs/components/prism-python'
 import 'prismjs/components/prism-bash'
 
+/*
+ * The remaining grammars the language picker offers. C++ and C# depend on the C
+ * and JavaScript grammars respectively, so those are imported first. Each is a
+ * few kilobytes, and only the languages actually selectable are loaded.
+ */
+import 'prismjs/components/prism-javascript'
+import 'prismjs/components/prism-c'
+import 'prismjs/components/prism-cpp'
+import 'prismjs/components/prism-java'
+import 'prismjs/components/prism-csharp'
+import 'prismjs/components/prism-sql'
+import 'prismjs/components/prism-markup'
+
 const ALIASES = {
   py: 'python',
   python: 'python',
@@ -21,6 +34,21 @@ const ALIASES = {
   shell: 'bash',
   bash: 'bash',
   console: 'bash',
+  js: 'javascript',
+  javascript: 'javascript',
+  ts: 'javascript',
+  typescript: 'javascript',
+  java: 'java',
+  c: 'c',
+  cpp: 'cpp',
+  'c++': 'cpp',
+  cs: 'csharp',
+  csharp: 'csharp',
+  'c#': 'csharp',
+  sql: 'sql',
+  html: 'markup',
+  xml: 'markup',
+  markup: 'markup',
 }
 
 export const SUPPORTED_LANGUAGES = Object.keys(ALIASES)
@@ -28,7 +56,17 @@ export const SUPPORTED_LANGUAGES = Object.keys(ALIASES)
 /** Human label for a language key, used by the code block header badge. */
 export function languageLabel(language) {
   const key = ALIASES[language] || language
-  const labels = { python: 'Python', bash: 'Shell' }
+  const labels = {
+    python: 'Python',
+    bash: 'Shell',
+    javascript: 'JavaScript',
+    java: 'Java',
+    c: 'C',
+    cpp: 'C++',
+    csharp: 'C#',
+    sql: 'SQL',
+    markup: 'HTML',
+  }
   return labels[key] || key
 }
 

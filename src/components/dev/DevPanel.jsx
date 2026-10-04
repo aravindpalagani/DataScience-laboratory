@@ -42,6 +42,20 @@ export default function DevPanel({ open, onClose }) {
     if (!open) setTab('experiments')
   }, [open])
 
+  /*
+   * The footer Done button is this panel's own "I am finished here" control. It
+   * is not a save button: it closes the panel and nothing else.
+   *
+   * It stays disabled until a TOP Save has succeeded, so the panel cannot be
+   * closed over unsaved work. The editor reports that through onSaved, and the
+   * flag resets on every reopen so the gate always starts from disabled.
+   */
+  const [experimentSaved, setExperimentSaved] = useState(false)
+
+  useEffect(() => {
+    if (open) setExperimentSaved(false)
+  }, [open])
+
   if (!open || !devMode) return null
 
   const usageRatio = storage.bytes / STORAGE_BUDGET
@@ -135,7 +149,7 @@ export default function DevPanel({ open, onClose }) {
               </div>
             )}
 
-            {tab === 'experiments' && <ExperimentEditor />}
+            {tab === 'experiments' && <ExperimentEditor onSaved={() => setExperimentSaved(true)} />}
             {tab === 'students' && <StudentEditor />}
             {tab === 'site' && <SiteSettingsEditor />}
             {tab === 'data' && <DataTab onReset={() => setConfirmReset(true)} usageRatio={usageRatio} />}
@@ -146,7 +160,22 @@ export default function DevPanel({ open, onClose }) {
               {usageRatio > 0.85 ? '⚠ Storage nearly full — ' : 'Storage used: '}
               {storage.readable}
             </span>
-            <button type="button" className="btn" onClick={onClose}>
+            {/*
+             * Not a save button. Disabled until the TOP Save has succeeded, so
+             * unsaved experiment work cannot be closed over by accident. Once
+             * enabled it does exactly what it always did: closes the panel.
+             */}
+            <button
+              type="button"
+              className="btn"
+              onClick={onClose}
+              disabled={!experimentSaved}
+              title={
+                experimentSaved
+                  ? 'Close the panel'
+                  : 'Save the experiment with the Save button first'
+              }
+            >
               <Icon name="check" size={16} />
               Done
             </button>

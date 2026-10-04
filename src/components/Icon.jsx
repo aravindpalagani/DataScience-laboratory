@@ -38,6 +38,17 @@ const ICONS = {
   chevronRight: <path d="m9.5 6 6 6-6 6" />,
   chevronLeft: <path d="m14.5 6-6 6 6 6" />,
   chevronDown: <path d="m6 9.5 6 6 6-6" />,
+  /*
+   * A downward arrow, for "download this file". Distinct from arrowUpRight,
+   * which reads as leaving the site.
+   */
+  arrowDown: (
+    <>
+      <path d="M12 4v10" />
+      <path d="m7.5 10.5 4.5 4.5 4.5-4.5" />
+      <path d="M5 19h14" />
+    </>
+  ),
   arrowUpRight: (
     <>
       <path d="M7 17 17 7" />

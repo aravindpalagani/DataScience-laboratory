@@ -82,7 +82,7 @@ export default function HomePage() {
             </div>
             <div className="stat">
               <span className="stat__value">{totalSections}</span>
-              <span className="stat__label">Sections</span>
+              <span className="stat__label">Parts</span>
             </div>
             <div className="stat">
               <span className="stat__value">{shortlist.count}</span>
@@ -152,18 +152,6 @@ export default function HomePage() {
         {/* ---------------------------------------------- student ID card */}
         <aside className="home-aside" id="student" aria-label="Student identification">
           <StudentIdCard />
-
-          <div className="home-aside__note">
-            <p className="home-aside__note-title">
-              <Icon name="info" size={14} />
-              Placeholder content
-            </p>
-            <p>
-              Student details, the subject code and all recordings are placeholders. Replace them
-              in <code className="mono">src/config/site.js</code> and{' '}
-              <code className="mono">src/data/experiments.js</code>.
-            </p>
-          </div>
         </aside>
       </div>
 

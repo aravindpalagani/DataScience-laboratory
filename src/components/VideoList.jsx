@@ -54,15 +54,31 @@ export default function VideoListItem({ video }) {
         </p>
         {video.description && <p className="video-item__desc">{video.description}</p>}
         {video.url && (
-          <a
-            className="video-item__link"
-            href={video.url}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Open video
-            <Icon name="arrowUpRight" size={14} />
-          </a>
+          <span className="video-item__links">
+            <a
+              className="video-item__link"
+              href={video.url}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Open video
+              <Icon name="arrowUpRight" size={14} />
+            </a>
+            {/*
+              Watch and download are both read-only, and both are available to a
+              visitor without Developer Mode. Adding, editing and removing videos
+              remains Developer Mode only, so nothing here is writable.
+            */}
+            <a
+              className="video-item__link"
+              href={video.url}
+              download={video.title ? `${video.title}.mp4` : undefined}
+              rel="noopener noreferrer"
+            >
+              Download video
+              <Icon name="arrowDown" size={14} />
+            </a>
+          </span>
         )}
         {!embeddable && video.url && (
           <span className="video-item__warning">

@@ -4,10 +4,12 @@ import { useExperiment, useContent } from '../store/ContentContext.jsx'
 import { DevBar } from '../components/dev/DevBar.jsx'
 import { sectionPath } from '../components/ContextBar.jsx'
 import CodeBlock from '../components/CodeBlock.jsx'
+import CodePlayground from '../components/CodePlayground.jsx'
+import FileDownload from '../components/FileDownload.jsx'
 import Icon from '../components/Icon.jsx'
 import OutputBlock from '../components/OutputBlock.jsx'
 import RichContent from '../components/RichContent.jsx'
-import VideoPlayer from '../components/VideoPlayer.jsx'
+import PartVideo from '../components/PartVideo.jsx'
 
 /**
  * Experiment section detail view.
@@ -26,14 +28,14 @@ export default function SectionDetailPage() {
   if (!experiment || !section) return <Navigate to="/not-found" replace />
 
   const { previous, next } = getAdjacentSections(experiment, sectionId)
-  const heading = `${section.sectionLetter}. ${section.sectionTitle}`
+  const heading = `Part ${section.sectionLetter}. ${section.sectionTitle}`
 
   return (
     <>
       {devMode && (
         <DevBar onOpen={openDevPanel}>
           <span className="dev-hint">
-            Editing section {section.sectionLetter} · {experiment.displayNumber}
+            Editing part {section.sectionLetter} · {experiment.displayNumber}
           </span>
         </DevBar>
       )}
@@ -42,18 +44,20 @@ export default function SectionDetailPage() {
         {/* ------------------------------------------------ video column */}
         <div className="detail__media">
           <div className="detail__media-stack">
-            <VideoPlayer
-              sources={section.videoSources}
-              poster={experiment.previewPoster}
-              title={heading}
-            />
+            {/*
+              This part's own video, and only its own. The component reads the
+              video from the part it was handed, so no other part's video - and no
+              shared placeholder clip - can appear here. A part with no video
+              says so rather than borrowing one.
+            */}
+            <PartVideo part={section} heading={heading} variant="player" />
 
             <div className="link-field" style={{ cursor: 'default' }}>
               <span className="link-field__icon link-field__icon--link" aria-hidden="true">
                 <Icon name="video" size={18} />
               </span>
               <span className="link-field__text">
-                <span className="link-field__label">Section</span>
+                <span className="link-field__label">Part</span>
                 <span className="link-field__url">
                   {experiment.displayNumber} &middot; {heading}
                 </span>
@@ -62,6 +66,11 @@ export default function SectionDetailPage() {
 
             {/* Jump links make the long page navigable without scrolling back up. */}
             <nav className="chip-row" aria-label="On this page">
+              {section.summary && (
+                <a className="chip" href="#summary">
+                  Jump to summary
+                </a>
+              )}
               {section.code && (
                 <a className="chip" href="#code">
                   Jump to code
@@ -73,7 +82,7 @@ export default function SectionDetailPage() {
                 </a>
               )}
               <Link className="chip" to={`/experiments/${experiment.id}/overview`}>
-                Back to section list
+                Back to part list
               </Link>
             </nav>
           </div>
@@ -93,6 +102,17 @@ export default function SectionDetailPage() {
               {experiment.experimentName}
             </p>
           </header>
+
+          {/* ------------------------------------------- summary */}
+          {section.summary && (
+            <section className="block" id="summary" aria-label={`${heading} summary`}>
+              <p className="block__label">
+                <Icon name="fileText" size={15} />
+                Summary
+              </p>
+              <RichContent blocks={section.blocks} description={section.summary} />
+            </section>
+          )}
 
           {/* ------------------------------------------- explanation */}
           <section className="block" aria-label={`${heading} explanation`}>
@@ -118,6 +138,34 @@ export default function SectionDetailPage() {
             </section>
           )}
 
+          {/* ------------------------------------------- files */}
+          {(experiment.experimentFile || experiment.datasetFile) && (
+            <section className="block" id="files" aria-label="Experiment files">
+              <p className="block__label">
+                <Icon name="fileText" size={15} />
+                Files
+              </p>
+              <div className="files">
+                {experiment.experimentFile && (
+                  <FileDownload
+                    file={experiment.experimentFile}
+                    label="Download Experiment File"
+                  />
+                )}
+                {experiment.datasetFile && (
+                  <FileDownload file={experiment.datasetFile} label="Download Dataset" />
+                )}
+              </div>
+            </section>
+          )}
+
+          {/* ------------------------------------------- playground */}
+          {section.code && (
+            <section className="block" id="playground" aria-label="Code playground">
+              <CodePlayground experiment={experiment} part={section} />
+            </section>
+          )}
+
           {/* ------------------------------------------- result */}
           {section.output && (
             <section className="block" id="result" aria-label="Result and output">
@@ -130,7 +178,7 @@ export default function SectionDetailPage() {
           )}
 
           {/* ------------------------------------------- prev / next */}
-          <nav className="stepper" aria-label="Section navigation">
+          <nav className="stepper" aria-label="Part navigation">
             {previous ? (
               <Link className="stepper__item" to={sectionPath(experiment.id, previous.id)}>
                 <span className="stepper__icon" aria-hidden="true">

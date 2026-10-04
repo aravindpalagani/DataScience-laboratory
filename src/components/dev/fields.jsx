@@ -2,6 +2,7 @@ import { useId } from 'react'
 
 /** Labelled text input. */
 export function TextField({
+  id: idProp,
   label,
   value,
   onChange,
@@ -11,7 +12,13 @@ export function TextField({
   full,
   error,
 }) {
-  const id = useId()
+  const generatedId = useId()
+  /*
+   * A stable id may be supplied. Repeated rows - one per session - can then be
+   * addressed and labelled deterministically, instead of only by React's
+   * internal counter, which changes when a row is added or removed.
+   */
+  const id = idProp || generatedId
   const hintId = `${id}-hint`
   const errorId = `${id}-error`
 
@@ -46,8 +53,18 @@ export function TextField({
 }
 
 /** Multi-line input with an optional fixed height for prose. */
-export function TextAreaField({ label, value, onChange, placeholder, hint, rows = 4, full = true }) {
-  const id = useId()
+export function TextAreaField({
+  id: idProp,
+  label,
+  value,
+  onChange,
+  placeholder,
+  hint,
+  rows = 4,
+  full = true,
+}) {
+  const generatedId = useId()
+  const id = idProp || generatedId
   return (
     <div className={`dev-field${full ? ' dev-field--full' : ''}`}>
       <label className="dev-label" htmlFor={id}>

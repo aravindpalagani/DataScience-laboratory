@@ -12,7 +12,36 @@
       content="Official Data Science Laboratory portal of Mohan Babu University. Browse experiment previews, overviews, guided section walkthroughs, code listings and results."
     />
     <meta name="theme-color" content="#0B1A30" />
-    <meta name="color-scheme" content="light" />
+    <meta name="color-scheme" content="light dark" />
+
+    <!--
+      Theme is resolved before the bundle loads, so a visitor who chose Dark
+      never sees a flash of the light theme while React boots. Deliberately
+      inline and dependency-free: it runs before any module exists. System
+      Default follows prefers-color-scheme, which is what picks up the Windows
+      or browser setting.
+    -->
+    <script>
+      ;(function () {
+        try {
+          var stored = window.localStorage.getItem('mbu-dslab.theme.v1')
+          var theme =
+            stored === 'light' || stored === 'dark' || stored === 'system' ? stored : 'system'
+          var resolved =
+            theme === 'system'
+              ? window.matchMedia('(prefers-color-scheme: dark)').matches
+                ? 'dark'
+                : 'light'
+              : theme
+          var root = document.documentElement
+          root.setAttribute('data-theme', resolved)
+          root.setAttribute('data-theme-choice', theme)
+          root.style.colorScheme = resolved
+        } catch (e) {
+          /* storage blocked: leave the default light theme in place */
+        }
+      })()
+    </script>
 
     <!-- Fonts: preconnect first so the handshake overlaps with CSS parse. -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />

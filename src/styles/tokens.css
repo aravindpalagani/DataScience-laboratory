@@ -129,3 +129,117 @@
   --z-toast: 80;
   --z-skip: 100;
 }
+
+/* ==========================================================================
+   Dark theme
+
+   Not a second stylesheet. Every colour below is already a token that the whole
+   site reads, so switching the theme only re-points those variables. No
+   component, font, radius, spacing value, animation or breakpoint is touched,
+   which is what keeps the existing design intact in both modes.
+
+   Light is the default in :root above, so nothing here can affect a visitor who
+   has not chosen Dark.
+
+   The block below is applied by two routes, deliberately:
+
+     1. [data-theme='dark']  - set by the theme store once JS has run.
+     2. :root:not([data-theme]) - the no-JS fallback. Before any script runs,
+        no data-theme attribute exists at all, so this rule matches and the
+        page renders dark when the OS asks for dark. It cannot fire afterwards
+        because the attribute is then always present.
+
+   That fallback matters for one case in particular: a dark-mode visitor whose
+   bundle is slow to load sees the correct theme immediately instead of a flash
+   of light. It needs no JavaScript and cannot fight the store, because the
+   selector only matches while the attribute is absent.
+   ========================================================================== */
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+
+    --ink-900: #f2f6fc;
+    --ink-800: #e4ecf7;
+    --ink-700: #d2dcec;
+    --ink-600: #bccbe0;
+    --ink-500: #aabbd2;
+    --ink-400: #9aabc4;
+    --ink-300: #8496b1;
+    --ink-200: #6b7d99;
+
+    --line: #26374f;
+    --line-soft: #1d2b3f;
+    --line-strong: #35496a;
+
+    --canvas: #0a1220;
+    --surface: #101c2e;
+    --surface-2: #16243a;
+    --surface-3: #1d2e48;
+    --surface-inverse: #060d18;
+
+    --mbu-red-050: #2a1015;
+    --mbu-red-100: #3a161c;
+    --mbu-gold-050: #2a2312;
+
+    --code-bg: #070f1c;
+    --code-bg-alt: #0a1526;
+    --code-gutter-bg: #060d18;
+    --code-line: #1b2b42;
+    --code-fg: #d7e2f0;
+
+    --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4), 0 2px 8px -3px rgba(0, 0, 0, 0.5);
+    --shadow-md: 0 2px 4px -1px rgba(0, 0, 0, 0.45), 0 12px 26px -10px rgba(0, 0, 0, 0.6);
+    --shadow-lg: 0 4px 10px -2px rgba(0, 0, 0, 0.5), 0 24px 48px -18px rgba(0, 0, 0, 0.7);
+    --shadow-xl: 0 8px 16px -4px rgba(0, 0, 0, 0.55), 0 36px 72px -24px rgba(0, 0, 0, 0.75);
+    --shadow-red: 0 10px 24px -10px rgba(209, 26, 34, 0.55);
+  }
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* ------------------------------------------------------------- ink / line */
+  --ink-900: #f2f6fc;
+  --ink-800: #e4ecf7;
+  --ink-700: #d2dcec;
+  --ink-600: #bccbe0;
+  --ink-500: #aabbd2;
+  --ink-400: #9aabc4;
+  --ink-300: #8496b1;
+  --ink-200: #6b7d99;
+
+  --line: #26374f;
+  --line-soft: #1d2b3f;
+  --line-strong: #35496a;
+
+  /* --------------------------------------------------------------- surfaces */
+  --canvas: #0a1220;
+  --surface: #101c2e;
+  --surface-2: #16243a;
+  --surface-3: #1d2e48;
+  --surface-inverse: #060d18;
+
+  /* Brand tints, darkened so they read as a wash rather than a highlight. */
+  --mbu-red-050: #2a1015;
+  --mbu-red-100: #3a161c;
+  --mbu-gold-050: #2a2312;
+
+  /* ------------------------------------------------------------ code editor */
+  --code-bg: #070f1c;
+  --code-bg-alt: #0a1526;
+  --code-gutter-bg: #060d18;
+  --code-line: #1b2b42;
+  --code-fg: #d7e2f0;
+
+  /* ---------------------------------------------------------------- shadows */
+  /* Shadows are almost invisible on a dark canvas, so they gain a little more
+     spread and a dark tint to keep the same sense of elevation. */
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4), 0 2px 8px -3px rgba(0, 0, 0, 0.5);
+  --shadow-md: 0 2px 4px -1px rgba(0, 0, 0, 0.45), 0 12px 26px -10px rgba(0, 0, 0, 0.6);
+  --shadow-lg: 0 4px 10px -2px rgba(0, 0, 0, 0.5), 0 24px 48px -18px rgba(0, 0, 0, 0.7);
+  --shadow-xl: 0 8px 16px -4px rgba(0, 0, 0, 0.55), 0 36px 72px -24px rgba(0, 0, 0, 0.75);
+  --shadow-red: 0 10px 24px -10px rgba(209, 26, 34, 0.55);
+}

@@ -3,5 +3,12 @@
 @import './components.css';
 @import './media.css';
 @import './pages.css';
+/*
+ * Added surfaces: code playground, file downloads, added-experiment
+ * confirmation. These only define their own .play__*, .file-dl, .dev-file and
+ * .added-toast classes, and reuse the .btn rules from components.css rather than
+ * restating them.
+ */
+@import './playground.css';
 /* Developer Mode is the last layer so it can always win on specificity. */
 @import './dev.css';

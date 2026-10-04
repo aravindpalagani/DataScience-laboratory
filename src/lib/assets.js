@@ -18,6 +18,14 @@ const PREFIX = {
   logo: 'site',
   student: 'students',
   experiment: 'experiments',
+  experimentFile: 'experiments/files',
+  datasetFile: 'experiments/datasets',
+  /*
+   * Part videos live in their own folder. Each upload still gets a unique key
+   * from buildObjectKey (timestamp + random), so two parts of the same
+   * experiment can hold two different clips and neither replaces the other.
+   */
+  partVideo: 'experiments/part-videos',
 }
 
 /**
@@ -37,6 +45,15 @@ function buildObjectKey(folder, fileName) {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-')
   const unique = Math.random().toString(36).slice(2, 8)
   return `${PREFIX[folder] || PREFIX.experiment}/${stamp}-${unique}-${safe}`
+}
+
+/* Ceilings for uploads. Video is allowed more room than a document. */
+const FILE_MAX_BYTES = 25 * 1024 * 1024
+const VIDEO_MAX_BYTES = 50 * 1024 * 1024
+
+/** A file size as a readable megabyte figure, for error messages. */
+function formatMegabytes(bytes) {
+  return `${Math.round(bytes / (1024 * 1024))} MB`
 }
 
 /** True for a URL that already points at the bucket, so it is not re-uploaded. */
@@ -112,6 +129,94 @@ export async function deleteAsset(url) {
   } catch {
     return { ok: true }
   }
+}
+
+/**
+ * Uploads any file - not just an image - and returns its public URL.
+ *
+ * Used for the Experiment File and the Dataset File. The real filename is kept
+ * both in the object key and in the returned record, so the download a visitor
+ * sees carries the name the administrator actually uploaded, with no field to
+ * type by hand.
+ *
+ * Same bucket, same client, same RLS as every other asset in this project:
+ * nothing new is created and no policy is loosened. Because it is the existing
+ * browser client, the write is authorised exactly as the app's other uploads are,
+ * and this function is only ever called from Developer Mode.
+ *
+ * @returns {Promise<{ok: boolean, url?: string, name?: string, size?: number,
+ *                    message?: string}>}
+ */
+export async function uploadAsset(file, { folder = 'experimentFile', maxBytes } = {}) {
+  if (!isSupabaseConfigured) {
+    return { ok: false, message: 'Supabase is not configured, so uploads are unavailable.' }
+  }
+  if (!file) return { ok: false, message: 'No file was chosen.' }
+
+  /*
+   * A cap keeps a stray archive out of a bucket sized for lab assets. Video gets
+   * the higher ceiling because a part's video is the whole point of that field,
+   * and 50 MB is the largest single object Supabase Storage accepts on this
+   * project - going above it would fail server-side anyway, so it is refused here
+   * with a clear reason instead of a generic error.
+   */
+  const limit = maxBytes ?? (folder === 'partVideo' ? VIDEO_MAX_BYTES : FILE_MAX_BYTES)
+  if (file.size > limit) {
+    return {
+      ok: false,
+      message:
+        `That file is ${formatMegabytes(file.size)}, which is over the ` +
+        `${formatMegabytes(limit)} limit. Use a shorter or lower-resolution clip, ` +
+        'or upload it to YouTube and paste the link instead.',
+    }
+  }
+
+  const key = buildObjectKey(folder, file.name)
+
+  const { error } = await supabase.storage.from(ASSET_BUCKET).upload(key, file, {
+    cacheControl: '3600',
+    // Replace rather than fail if an object of that name already exists.
+    upsert: true,
+  })
+
+  if (error) {
+    return { ok: false, message: describeSupabaseError(error) || 'The file could not be uploaded.' }
+  }
+
+  const { data } = supabase.storage.from(ASSET_BUCKET).getPublicUrl(key)
+
+  return {
+    ok: true,
+    url: data.publicUrl,
+    /* The name the administrator's file actually had. */
+    name: file.name,
+    size: file.size,
+    /* Needed so the file can be removed later. */
+    path: key,
+  }
+}
+
+/**
+ * Removes a previously uploaded file.
+ *
+ * Scoped to this bucket, exactly like removeAsset above, so it can only ever
+ * delete something this app put there.
+ */
+export async function removeAssetFile(path) {
+  if (!isSupabaseConfigured || !path || !String(path).includes(`${ASSET_BUCKET}/`)) {
+    return { ok: false, message: 'That file cannot be removed.' }
+  }
+
+  const marker = `/${ASSET_BUCKET}/`
+  const index = String(path).indexOf(marker)
+  const key = index === -1 ? null : String(path).slice(index + marker.length)
+
+  if (!key) return { ok: false, message: 'That file cannot be removed.' }
+
+  const { error } = await supabase.storage.from(ASSET_BUCKET).remove([key])
+  if (error) return { ok: false, message: describeSupabaseError(error) }
+
+  return { ok: true }
 }
 
 /**

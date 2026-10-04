@@ -2,6 +2,7 @@ import { Link, NavLink, useLocation } from 'react-router-dom'
 import { NAV_LINKS } from '../config/site.js'
 import { useContent } from '../store/ContentContext.jsx'
 import Icon from './Icon.jsx'
+import ThemeToggle from './ThemeToggle.jsx'
 
 /**
  * Sticky top bar: the institutional mark on the left, primary navigation and
@@ -69,6 +70,8 @@ export default function SiteHeader() {
             <span className="subject-chip__label">{site.subjectCodeLabel}</span>
             <span className="subject-chip__value">{site.subjectCode}</span>
           </span>
+
+          <ThemeToggle />
         </div>
       </div>
     </header>

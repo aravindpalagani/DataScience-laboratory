@@ -45,7 +45,7 @@ export default function ExperimentCard({ experiment, terms = [], isAdded = false
 
         <span className="exp-card__foot">
           <span className="exp-card__sections">
-            {experiment.sectionCount} sections
+            {experiment.sectionCount} {experiment.sectionCount === 1 ? 'part' : 'parts'}
           </span>
           <span className="exp-card__go">
             Preview

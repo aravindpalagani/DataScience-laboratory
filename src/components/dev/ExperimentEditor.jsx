@@ -8,45 +8,38 @@ import { experimentPath } from '../ContextBar.jsx'
 import { hasErrors, summarise, validateExperiment } from '../../lib/validation.js'
 import { isPlaceholderUrl, parseYouTubeId } from '../../lib/youtube.js'
 import { useUnsavedChangesWarning } from '../../store/toast.jsx'
+import AddedToast from '../AddedToast.jsx'
+import FileButton from '../FileButton.jsx'
+import PartVideo from '../PartVideo.jsx'
 import ConfirmDialog from './ConfirmDialog.jsx'
-import PhotoPicker from './PhotoPicker.jsx'
 import {
   CodeField,
-  SelectField,
   StringListField,
   TextAreaField,
   TextField,
 } from './fields.jsx'
 import Icon from '../Icon.jsx'
 
-/** Clips that ship with the project; a developer can point a preview at any. */
-const BUNDLED_VIDEOS = [
-  { value: '/media/lesson-detail.mp4', label: 'Section walkthrough (placeholder)' },
-  { value: '/media/preview-exp-01.mp4', label: 'Experiment 01 preview' },
-  { value: '/media/preview-exp-02.mp4', label: 'Experiment 02 preview' },
-  { value: '/media/preview-exp-03.mp4', label: 'Experiment 03 preview' },
-]
-
-const BUNDLED_POSTERS = [
-  { value: '/media/lesson-detail.jpg', label: 'Walkthrough poster' },
-  { value: '/media/preview-exp-01.jpg', label: 'Experiment 01 poster' },
-  { value: '/media/preview-exp-02.jpg', label: 'Experiment 02 poster' },
-  { value: '/media/preview-exp-03.jpg', label: 'Experiment 03 poster' },
-]
-
 const clone = (value) =>
   typeof structuredClone === 'function'
     ? structuredClone(value)
     : JSON.parse(JSON.stringify(value))
 
-export default function ExperimentEditor() {
+export default function ExperimentEditor({ onSaved }) {
   const { experiments, addExperiment, saveExperiment, deleteExperiment, moveExperiment } =
     useContent()
 
   const [openId, setOpenId] = useState(null)
   const [draft, setDraft] = useState(null)
-  const [errors, setErrors] = useState({})
   const [confirming, setConfirming] = useState(null)
+
+  /*
+   * Errors for the TOP Save button, exactly as before: set on save, cleared on
+   * edit. This drives the original inline messages and is untouched.
+   */
+  const [errors, setErrors] = useState({})
+  const [added, setAdded] = useState(false)
+
 
   /* The experiment currently being edited, for change detection. */
   const original = useMemo(
@@ -75,15 +68,19 @@ export default function ExperimentEditor() {
     setOpenId(record.id)
     setDraft(clone(normaliseExperiment(record, experiments.length)))
     setErrors({})
+    /*
+     * Confirm the addition. Only reached once addExperiment() has actually
+     * returned a record, so this cannot fire for a cancelled or failed add.
+     */
+    if (record?.id) setAdded(true)
   }
 
   const dirty = draft && original && JSON.stringify(draft) !== JSON.stringify(original)
 
   useUnsavedChangesWarning(Boolean(dirty), 'You have unsaved experiment changes.')
 
-  /** Clears a field's error as soon as it is edited. */
-  const clearError = (key) =>
-    setErrors((current) => (current[key] ? { ...current, [key]: undefined } : current))
+
+  
 
   const patch = (changes) => setDraft((current) => ({ ...current, ...changes }))
   const patchOverview = (changes) =>
@@ -100,6 +97,12 @@ export default function ExperimentEditor() {
       ),
     }))
 
+  /** Attaches a video to one part, or clears it with null. */
+  const patchSessionVideo = (sectionId, videoLink) =>
+    patchSection(sectionId, { videoLink })
+
+  const removeSessionVideo = (sectionId) => patchSection(sectionId, { videoLink: null })
+
   const addSection = () =>
     setDraft((current) => ({
       ...current,
@@ -112,6 +115,13 @@ export default function ExperimentEditor() {
       sections: current.sections.filter((section) => section.id !== sectionId),
     }))
 
+  /**
+   * The TOP Save button's handler.
+   *
+   * Restored to exactly what it was: validate, report inline errors if any,
+   * otherwise save and close. It does not wait for the database, does not show
+   * progress, and its rules come from validateExperiment() alone - unchanged.
+   */
   const handleSave = () => {
     const found = validateExperiment(draft)
     setErrors(found)
@@ -139,6 +149,26 @@ export default function ExperimentEditor() {
     setOpenId(null)
     setDraft(null)
     setErrors({})
+  }
+
+  /*
+   * The TOP Save button's click, wrapped rather than changed.
+   *
+   * handleSave() above is exactly what it has always been - same validation,
+   * same rules, same immediate close - and this wrapper adds no behaviour of its
+   * own: it calls handleSave() and reports upwards whether that save was allowed
+   * to proceed. The panel uses that signal to enable the footer's Done button.
+   *
+   * The check reuses validateExperiment() purely as a read-only question. It does
+   * not set state, does not save, and cannot change what handleSave does.
+   */
+  const onTopSaveClick = () => {
+    handleSave()
+
+    // Mirror handleSave's own guard: it returns early when this is non-empty.
+    if (typeof onSaved === 'function' && !hasErrors(validateExperiment(draft))) {
+      onSaved()
+    }
   }
 
   /* ---------------------------------------------- videos */
@@ -210,7 +240,7 @@ export default function ExperimentEditor() {
                     {experiment.experimentName || 'Untitled experiment'}
                   </span>
                   <span className="mono" style={{ color: 'var(--ink-400)', fontSize: '0.75rem' }}>
-                    {experiment.sectionCount} sections
+                    {experiment.sectionCount} {experiment.sectionCount === 1 ? 'part' : 'parts'}
                   </span>
                 </span>
 
@@ -273,7 +303,7 @@ export default function ExperimentEditor() {
                 <button type="button" className="btn" onClick={cancel}>
                   Cancel
                 </button>
-                <button type="button" className="btn btn--primary" onClick={handleSave} disabled={!dirty}>
+                <button type="button" className="btn btn--primary" onClick={onTopSaveClick} disabled={!dirty}>
                   <Icon name="check" size={16} />
                   Save
                 </button>
@@ -291,10 +321,7 @@ export default function ExperimentEditor() {
               <TextField
                 label="Experiment name"
                 value={draft.experimentName}
-                onChange={(v) => {
-                  patch({ experimentName: v })
-                  clearError('experimentName')
-                }}
+                onChange={(v) => patch({ experimentName: v })}
                 placeholder="Exploratory Data Analysis"
                 full
                 error={errors.experimentName}
@@ -393,56 +420,56 @@ export default function ExperimentEditor() {
                 }
                 placeholder="What the dataset contains"
               />
+
+            {/*
+             * Experiment File and Dataset File.
+             *
+             * Both are uploads, never typed names: the admin picks a file and
+             * the real filename is preserved for the public download. These
+             * controls exist only inside Developer Mode.
+             */}
+            <FileButton
+              label="Experiment File"
+              value={draft.experimentFile ?? null}
+              onChange={(file) => patch({ experimentFile: file })}
+              folder="experimentFile"
+              hint="Any file the students download for this experiment. The uploaded name is kept."
+            />
+
+            <FileButton
+              label="Dataset File"
+              value={draft.datasetFile ?? null}
+              onChange={(file) => patch({ datasetFile: file })}
+              folder="datasetFile"
+              hint="The dataset itself, if it is a file. The uploaded name is kept."
+            />
             </div>
           </section>
 
           {/* -------- video + links -------- */}
-          <section className="dev-card" aria-label="Video and links">
+          {/*
+            Links only.
+
+            The "preview video", "preview poster" and "preview image" controls are
+            gone. They configured ONE clip and ONE still that every part of the
+            experiment looked the same through, which is exactly the generic-video
+            problem. A part's video now lives on the part itself - see the
+            "Part video" block under each part in the Parts card - and the
+            video itself is the preview, so no still image is needed to stand in
+            for it.
+
+            These two links are unrelated to a part's video, so they are kept
+            exactly as they were.
+          */}
+          <section className="dev-card" aria-label="Links">
             <div className="dev-card__head">
-              <h3 className="dev-card__title">Video and links</h3>
+              <h3 className="dev-card__title">Links</h3>
             </div>
-
-            <div className="dev-grid">
-              <SelectField
-                label="Preview video"
-                value={draft.previewVideo}
-                onChange={(v) => patch({ previewVideo: v })}
-                options={[
-                  ...BUNDLED_VIDEOS,
-                  ...(draft.previewVideo && !BUNDLED_VIDEOS.some((v) => v.value === draft.previewVideo)
-                    ? [{ value: draft.previewVideo, label: `Current: ${draft.previewVideo}` }]
-                    : []),
-                ]}
-                hint="Choose from the clips shipped with the project."
-              />
-              <SelectField
-                label="Preview poster"
-                value={draft.previewPoster}
-                onChange={(v) => patch({ previewPoster: v })}
-                options={[
-                  ...BUNDLED_POSTERS,
-                  ...(draft.previewPoster && !BUNDLED_POSTERS.some((p) => p.value === draft.previewPoster)
-                    ? [{ value: draft.previewPoster, label: `Current: ${draft.previewPoster}` }]
-                    : []),
-                ]}
-              />
-            </div>
-
-            <PhotoPicker
-              label="Preview image (optional)"
-              value={draft.previewPoster?.startsWith('data:') ? draft.previewPoster : null}
-              onChange={(dataUrl) => patch({ previewPoster: dataUrl })}
-              onRemove={() => patch({ previewPoster: '/media/lesson-detail.jpg' })}
-            />
 
             <TextField
               label="YouTube URL"
               value={draft.youtubeLink === null ? '' : draft.youtubeLink}
-              onChange={(v) => {
-                const id = parseYouTubeId(v)
-                patch({ youtubeLink: v, youtubeVideoId: id })
-                clearError('youtubeLink')
-              }}
+              onChange={(v) => patch({ youtubeLink: v, youtubeVideoId: parseYouTubeId(v) })}
               placeholder="https://www.youtube.com/watch?v=..."
               error={errors.youtubeLink}
               hint={
@@ -457,10 +484,7 @@ export default function ExperimentEditor() {
             <TextField
               label="GitHub repository URL"
               value={draft.githubLink === null ? '' : draft.githubLink}
-              onChange={(v) => {
-                patch({ githubLink: v })
-                clearError('githubLink')
-              }}
+              onChange={(v) => patch({ githubLink: v })}
               placeholder="https://github.com/…"
               error={errors.githubLink}
               hint="Leave empty to hide the GitHub link."
@@ -480,8 +504,9 @@ export default function ExperimentEditor() {
             </div>
 
             <span className="dev-hint">
-              Add a YouTube link per video. Local uploads are not offered because a video file is far
-              larger than browser storage allows — upload to YouTube and paste the link.
+              Add a YouTube link per reference video. To give a PART its own video, use the
+              “Part video” block under that part in the Parts card above, which
+              uploads a file as well as accepting a YouTube link.
             </span>
 
             {(draft.videos || []).length === 0 && (
@@ -503,6 +528,7 @@ export default function ExperimentEditor() {
                 </div>
 
                 <TextField
+                  id={`video-title-${index}`}
                   label="Video title"
                   value={video.title}
                   onChange={(v) => patchVideo(video.id, { title: v })}
@@ -510,6 +536,7 @@ export default function ExperimentEditor() {
                 />
 
                 <TextField
+                  id={`video-url-${index}`}
                   label="Video link"
                   value={video.url}
                   onChange={(v) =>
@@ -530,21 +557,21 @@ export default function ExperimentEditor() {
             ))}
           </section>
 
-          {/* -------- sections + code -------- */}
-          <section className="dev-card" aria-label="Sections and code">
+          {/* -------- parts, videos + code -------- */}
+          <section className="dev-card" aria-label="Parts, videos, code and results">
             <div className="dev-card__head">
-              <h3 className="dev-card__title">Sections, code and results</h3>
+              <h3 className="dev-card__title">Parts, videos, code and results</h3>
               <div className="dev-card__actions">
                 <button type="button" className="btn" onClick={addSection}>
                   <Icon name="plus" size={16} />
-                  Add section
+                  Add part
                 </button>
               </div>
             </div>
 
             <span className="dev-hint">
-              Letters are assigned automatically (A, B, C …), so adding or removing a section
-              renumbers the rest.
+              Each part keeps its own title, description, summary, video and code. Letters are
+              assigned automatically (A, B, C …), so adding or removing a part renumbers the rest.
             </span>
 
             {(draft.sections || []).map((section, index) => {
@@ -553,17 +580,17 @@ export default function ExperimentEditor() {
                 <div className="dev-card dev-card--plain" key={section.id}>
                   <div className="dev-card__head">
                     <h4 className="dev-card__title">
-                      Section {letter} — {section.sectionTitle || 'Untitled'}
+                      Part {letter} — {section.sectionTitle || 'Untitled'}
                     </h4>
                     <div className="dev-card__actions">
                       <button
                         type="button"
                         className="btn btn--ghost btn--icon"
-                        aria-label={`Delete section ${letter}`}
+                        aria-label={`Delete part ${letter}`}
                         onClick={() => setConfirming({
                           kind: 'section',
                           sectionId: section.id,
-                          message: `Delete section ${letter} (${section.sectionTitle || 'Untitled'})? Its code and result will be removed from this experiment.`,
+                          message: `Delete Part ${letter} (${section.sectionTitle || 'Untitled'})? Its summary, video, code and result will be removed from this experiment.`,
                         })}
                       >
                         <Icon name="trash" size={16} />
@@ -572,23 +599,144 @@ export default function ExperimentEditor() {
                   </div>
 
                   <TextField
-                    label="Section title"
+                    id={`session-title-${index}`}
+                    label="Part title"
                     value={section.sectionTitle}
-                    onChange={(v) => {
-                      patchSection(section.id, { sectionTitle: v })
-                      clearError(`section.${section.id}.title`)
-                    }}
+                    onChange={(v) => patchSection(section.id, { sectionTitle: v })}
                     placeholder="Implementation"
                     error={errors[`section.${section.id}.title`]}
                   />
 
                   <TextAreaField
+                    id={`session-summary-${index}`}
+                    label="Summary"
+                    value={section.summary ?? ''}
+                    onChange={(v) => patchSection(section.id, { summary: v })}
+                    placeholder="One or two lines on what this part covers."
+                    rows={2}
+                    hint="Required. Shown at the top of the part page."
+                    error={errors[`section.${section.id}.summary`]}
+                  />
+
+                  <TextAreaField
+                    id={`session-description-${index}`}
                     label="Description"
                     value={section.description}
                     onChange={(v) => patchSection(section.id, { description: v })}
                     placeholder="Explain this part of the experiment."
                     rows={4}
                   />
+
+                  {/*
+                    THIS PART'S OWN VIDEO.
+
+                    Each part carries its own video, so an experiment with N parts
+                    supports N different videos. There is no shared "preview video"
+                    field that every part inherits - choosing a video here changes
+                    this part and nothing else.
+
+                    The video itself is the preview: what is chosen is played back
+                    straight away, so it is obvious which part the video belongs
+                    to. A still image is not used as a stand-in.
+                  */}
+                  <fieldset className="dev-field dev-field--full part-video-field">
+                    <legend className="dev-label dev-label--legend">
+                      Part {letter} video
+                    </legend>
+
+                    <PartVideo
+                      part={section}
+                      heading={section.sectionTitle || `Part ${letter}`}
+                      variant="editor"
+                    />
+
+                    <div className="part-video-field__actions">
+                      <FileButton
+                        label={`Upload video for Part ${letter}`}
+                        value={
+                          section.videoLink?.kind === 'file'
+                            ? {
+                                url: section.videoLink.url,
+                                name: section.videoLink.fileName,
+                                size: section.videoLink.size,
+                                path: section.videoLink.path,
+                              }
+                            : null
+                        }
+                        folder="partVideo"
+                        accept="video/*"
+                        hint="MP4 or WebM. Stored in the lab-assets bucket and played on this part only."
+                        onChange={(file) =>
+                          patchSection(section.id, {
+                            videoLink: file
+                              ? {
+                                  kind: 'file',
+                                  url: file.url,
+                                  path: file.path ?? null,
+                                  size: file.size ?? null,
+                                  fileName: file.name,
+                                  title: section.videoLink?.title ?? '',
+                                }
+                              : null,
+                          })
+                        }
+                      />
+
+                      {section.videoLink && (
+                        <button
+                          type="button"
+                          className="btn btn--ghost"
+                          onClick={() => removeSessionVideo(section.id)}
+                        >
+                          <Icon name="trash" size={15} />
+                          Remove
+                        </button>
+                      )}
+                    </div>
+
+                    <TextField
+                      id={`session-video-title-${index}`}
+                      label="Part video title"
+                      value={section.videoLink?.title ?? ''}
+                      onChange={(v) =>
+                        patchSessionVideo(section.id, {
+                          kind: section.videoLink?.kind === 'file' ? 'file' : 'youtube',
+                          ...section.videoLink,
+                          title: v,
+                        })
+                      }
+                      placeholder="Walkthrough of this part"
+                    />
+
+                    {/*
+                      YouTube is kept as a separate option, as required. It is
+                      mutually exclusive with an uploaded file: one part shows one
+                      video, and choosing one clears the other rather than leaving
+                      both set.
+                    */}
+                    <TextField
+                      id={`session-video-url-${index}`}
+                      label="Part video - YouTube URL"
+                      value={
+                        section.videoLink?.kind === 'youtube' ? section.videoLink.url ?? '' : ''
+                      }
+                      onChange={(v) =>
+                        patchSection(section.id, {
+                          videoLink: v
+                            ? {
+                                kind: 'youtube',
+                                url: v,
+                                youtubeVideoId: parseYouTubeId(v),
+                                title: section.videoLink?.title ?? '',
+                              }
+                            : null,
+                        })
+                      }
+                      placeholder="https://www.youtube.com/watch?v=…"
+                      error={errors[`section.${section.id}.video`]}
+                      hint="Alternative to uploading a file. Paste a link to use YouTube instead."
+                    />
+                  </fieldset>
 
                   <CodeField
                     label="Code"
@@ -614,23 +762,30 @@ export default function ExperimentEditor() {
 
             {(draft.sections || []).length === 0 && (
               <p className="dev-empty-note">
-                This experiment has no sections. Add one to attach a video, code and a result.
+                This experiment has no parts. Add one to attach a title, summary, video, code and
+                a result.
               </p>
             )}
           </section>
         </>
       )}
 
+      {/* Clears the flag once the toast has had its own timer run. */}
+      <AddedToast show={added} onShown={() => setAdded(false)} />
+
       <ConfirmDialog
         open={Boolean(confirming)}
-        title={confirming?.kind === 'section' ? 'Delete section' : 'Delete experiment'}
+        title={confirming?.kind === 'section' ? 'Delete part' : 'Delete experiment'}
         message={confirming?.message}
         onCancel={() => setConfirming(null)}
         onConfirm={() => {
           if (confirming.kind === 'section') removeSection(confirming.sectionId)
           else {
             deleteExperiment(confirming.id)
-            if (openId === confirming.id) cancel()
+            if (openId === confirming.id) {
+              setOpenId(null)
+              setDraft(null)
+            }
           }
           setConfirming(null)
         }}

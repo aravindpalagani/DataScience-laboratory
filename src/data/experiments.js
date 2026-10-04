@@ -917,6 +917,54 @@ function videoSources(mp4Path) {
   ]
 }
 
+import { isValidYouTubeId } from '../lib/format.js'
+
+/**
+ * A PART's own video, resolved to something the views can render. Or null.
+ *
+ * The part's `videoLink` is the ONLY source. There is deliberately no fallback
+ * to the experiment preview and no fallback to a bundled placeholder clip: a part
+ * either has its own video or it has none. That is what stops one generic clip
+ * standing in for every part of every experiment.
+ *
+ * Two shapes come out, and they are kept apart so a page never has to guess:
+ *
+ *   partVideo.kind === 'youtube' -> an embed
+ *   partVideo.kind === 'file'    -> a <video> element, with partVideoSources
+ *   null                         -> an honest "no video" state
+ */
+function partVideoOf(section) {
+  const link = section.videoLink
+  if (!link || typeof link !== 'object') return null
+
+  if (link.kind === 'youtube') {
+    const id = link.youtubeVideoId
+    return isValidYouTubeId(id)
+      ? { kind: 'youtube', youtubeVideoId: id, url: link.url, title: link.title || '' }
+      : null
+  }
+
+  /* A stored clip: uploaded to the bucket, or one of the bundled recordings. */
+  if (typeof link.url === 'string' && link.url) {
+    return {
+      kind: 'file',
+      url: link.url,
+      title: link.title || '',
+      path: link.path ?? null,
+      size: link.size ?? null,
+      fileName: link.fileName || fileNameOf(link.url),
+    }
+  }
+
+  return null
+}
+
+/** The last path segment of a stored clip, used as its display name. */
+function fileNameOf(url) {
+  const clean = String(url).split(/[?#]/)[0]
+  return clean.split('/').pop() || 'video.mp4'
+}
+
 /**
  * Normalise the raw records: fill in derived fields so the views can stay
  * dumb. `sectionLetter` is derived from array position, which is what makes
@@ -925,8 +973,14 @@ function videoSources(mp4Path) {
 export function normaliseExperiment(experiment, index = 0) {
   const experimentNumber = index + 1
   const sections = (experiment.sections || []).map((section, sectionIndex) => {
-    // Each section may declare its own clip; otherwise it inherits the
-    // experiment preview so a new experiment needs no extra media.
+    /* This part's own video, or null. Never a shared or placeholder clip. */
+    const partVideo = partVideoOf(section)
+
+    /*
+     * The experiment's preview clip is left exactly as it was recorded, so the
+     * experiment overview and preview pages - which are about the experiment as a
+     * whole - are unchanged. It is never used as any part's video.
+     */
     const video = section.video || experiment.previewVideo || PLACEHOLDER_CLIP
 
     return {
@@ -935,10 +989,17 @@ export function normaliseExperiment(experiment, index = 0) {
       sectionIndex,
       video,
       videoSources: videoSources(video),
+      /*
+       * The part's real video. partVideo is what the part page, the part list and
+       * the editor preview all read, so one part can never show another's video.
+       */
+      partVideo,
+      partVideoSources: partVideo?.kind === 'file' ? videoSources(partVideo.url) : [],
       description: section.description || '',
+      summary: section.summary || '',
       code: section.code ?? null,
       codeLanguage: section.codeLanguage || 'python',
-      codeFileName: section.codeFileName || null,
+      codeFileName: section.codeFileName ?? null,
       output: section.output ?? null,
       outputLabel: section.outputLabel || 'Result',
     }
@@ -951,7 +1012,7 @@ export function normaliseExperiment(experiment, index = 0) {
     sectionCount: sections.length,
     previewSources: videoSources(experiment.previewVideo || PLACEHOLDER_CLIP),
     sections,
-    // A flat haystack keeps the Home search to a single pass.
+  // A flat haystack keeps the Home search to a single pass.
     searchIndex: [
       experiment.experimentName,
       experiment.shortName,

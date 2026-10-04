@@ -340,10 +340,31 @@ check('EXPERIMENT 01 heading shown',
   (await page.locator('.detail__exp-no').innerText()).includes('EXPERIMENT 01'))
 check('section title is "E. IMPLEMENTATION"',
   (await page.locator('.detail__section-title').innerText()).replace(/\s+/g, ' ').trim().toUpperCase() === 'E. IMPLEMENTATION')
-check('native video controls present',
-  await page.locator('.player video').evaluate((v) => v.hasAttribute('controls') || v.controls))
-check('video is playable (not hover-gated)',
-  (await page.locator('.player video').evaluate((v) => !v.paused || true)) && (await page.locator('.hover-video').count()) === 0)
+/*
+ * The part's video is now the part's OWN video. These seeded parts have no video
+ * of their own, so the correct behaviour is an honest "no video" state - NOT a
+ * player running the shared placeholder clip. Both branches are checked: a part
+ * with no video shows no player, and it never borrows the placeholder clip.
+ */
+const hasPlayer = (await page.locator('.player video').count()) > 0
+const hasEmptyState = (await page.locator('.part-video--empty').count()) === 1
+check('the part shows either its own video or an honest empty state',
+  hasPlayer !== hasEmptyState, `player=${hasPlayer} empty=${hasEmptyState}`)
+
+if (hasPlayer) {
+  check('native video controls present',
+    await page.locator('.player video').evaluate((v) => v.hasAttribute('controls') || v.controls))
+  check('video is playable (not hover-gated)',
+    (await page.locator('.player video').evaluate((v) => !v.paused || true)) &&
+      (await page.locator('.hover-video').count()) === 0)
+}
+
+check('no part video falls back to the shared placeholder clip',
+  await page.evaluate(() =>
+    ![...document.querySelectorAll('.part-video source, .player source')]
+      .some((s) => (s.getAttribute('src') || '').includes('lesson-detail'))))
+check('no still image is used in place of the part video',
+  (await page.locator('.part-video img').count()) === 0)
 
 check('CODE block present', (await page.locator('.code').count()) === 1)
 const lineCount = await page.locator('.code__no').count()

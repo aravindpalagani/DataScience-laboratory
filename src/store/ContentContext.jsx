@@ -123,6 +123,14 @@ export function ContentProvider({ children }) {
   }, [])
 
   /* ---------------------------------------------- persistence */
+  /**
+   * Writes to the database, reporting success.
+   *
+   * Returns a promise resolving to { ok, message } so a caller that needs to
+   * show progress - the editor's Done button - can await the real outcome
+   * instead of assuming success. Writes are chained so two quick saves cannot
+   * race and land out of order.
+   */
   const persist = useCallback(
     (nextState, successMessage) => {
       saveChain.current = saveChain.current.then(async () => {
@@ -132,12 +140,15 @@ export function ContentProvider({ children }) {
 
         if (!result.ok) {
           toast.error(`Failed to save: ${result.message}`)
-          return
+          return { ok: false, message: result.message }
         }
 
         if (successMessage) toast.success(successMessage)
         setSync((current) => ({ ...current, updatedAt: new Date().toISOString() }))
+        return { ok: true, message: successMessage || null }
       })
+
+      return saveChain.current
     },
     [toast],
   )
@@ -156,12 +167,12 @@ export function ContentProvider({ children }) {
 
       if (next === previous) {
         if (successMessage) toast.success(successMessage)
-        return
+        return Promise.resolve({ ok: true, message: successMessage || null })
       }
 
       stateRef.current = next
       setState(next)
-      persist(next, successMessage)
+      return persist(next, successMessage)
     },
     [persist, toast],
   )

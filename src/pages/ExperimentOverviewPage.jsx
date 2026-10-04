@@ -51,7 +51,7 @@ export default function ExperimentOverviewPage() {
         </div>
         <span className="badge badge--navy">
           <Icon name="layers" size={12} />
-          {experiment.sectionCount} sections
+          {experiment.sectionCount} {experiment.sectionCount === 1 ? 'part' : 'parts'}
         </span>
       </div>
 

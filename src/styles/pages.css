@@ -86,29 +86,6 @@
   }
 }
 
-.home-aside__note {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-  padding: var(--sp-4);
-  font-size: var(--fs-sm);
-  color: var(--ink-500);
-  background: var(--surface-2);
-  border: 1px dashed var(--line-strong);
-  border-radius: var(--r-md);
-}
-
-.home-aside__note-title {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  letter-spacing: var(--tracking-eyebrow);
-  text-transform: uppercase;
-  color: var(--ink-400);
-}
-
 /* ---- stat strip under the search ---- */
 .stat-strip {
   display: grid;
