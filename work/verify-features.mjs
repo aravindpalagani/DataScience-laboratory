@@ -22,6 +22,7 @@
 
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { stubAdminAccess, stubContent } from './fixtures.mjs'
 
 import { chromium } from 'playwright'
 
@@ -53,7 +54,8 @@ console.log('\n1. Theme: one Light/Dark toggle')
 {
   const context = await browser.newContext({ viewport: { width: 1500, height: 950 } })
   const page = await context.newPage()
-  await page.goto(`${BASE}/`, { waitUntil: 'networkidle' })
+
+await page.goto(`${BASE}/`, { waitUntil: 'networkidle' })
   await page.waitForTimeout(700)
 
   const selector = page.locator('.theme-selector')
@@ -276,6 +278,22 @@ page.on('dialog', async (d) => d.dismiss())
  * completeDevUnlock() all run for real - only the answer is supplied here, so
  * no PIN is needed and none is written down anywhere.
  */
+  /*
+ * The content row is served from a fixture and every write is captured locally.
+ *
+ * This suite used to save against the real database, which replaced the live
+ * catalogue with test data. Nothing it does now reaches Supabase: the GET is
+ * answered with a fixture and writes are recorded and accepted in the browser.
+ */
+/*
+ * `session: false`: this suite signs in through the panel's own form, so the
+ * harness must NOT hand it a pre-existing session - otherwise the sign-in card is
+ * replaced by the "Administrator session" card and the form is never rendered.
+ * The PIN RPC is still stubbed, so unlocking still needs no secret.
+ */
+await stubAdminAccess(page, { session: false })
+const contentStub = stubContent(page)
+
 await page.route('**/rest/v1/rpc/verify_dev_pin', (route) =>
   route.fulfill({ status: 200, contentType: 'application/json', body: 'true' }))
 
@@ -342,7 +360,15 @@ const installAuth = async () => {
       }),
     }))
 
+  /*
+   * Writes only. Reads must fall through to the fixture, because Playwright
+   * matches the most recently registered handler first: intercepting GETs here
+   * would return a row with no document in it and the app would render an empty
+   * laboratory - which looks like "the seeded experiments are not listed".
+   */
   await page.route('**/rest/v1/site_content*', (route) => {
+    if (route.request().method() === 'GET') return route.continue()
+
     if (writeState.mode === 'fail') {
       return route.fulfill({
         status: 400,
@@ -648,6 +674,14 @@ check('the home page still renders experiments',
 
 const realErrors = errors.filter((e) => !/Failed to load resource/i.test(e))
 check('no runtime errors', realErrors.length === 0, realErrors.slice(0, 2).join(' | '))
+
+/*
+ * The harness refuses any request that reaches the real project host, so this
+ * proves the run never left the machine - not even for a read. A non-empty list is
+ * a gap in the harness, not a failure of the app.
+ */
+check('no request reached the live database', contentStub.escapes().length === 0,
+  contentStub.escapes().join(', '))
 
 await page.screenshot({ path: join(SHOTS, 'after-two-button-flow.png') })
 await context2.close()

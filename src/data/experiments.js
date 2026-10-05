@@ -918,6 +918,7 @@ function videoSources(mp4Path) {
 }
 
 import { isValidYouTubeId } from '../lib/format.js'
+import { normaliseFileList } from '../lib/files.js'
 
 /**
  * A PART's own video, resolved to something the views can render. Or null.
@@ -995,6 +996,14 @@ export function normaliseExperiment(experiment, index = 0) {
        */
       partVideo,
       partVideoSources: partVideo?.kind === 'file' ? videoSources(partVideo.url) : [],
+      /*
+       * This part's own dataset files: any number, including none. Derived here
+       * as well as in the store because this is the object the pages actually
+       * read - deriving it in only one of the two would give the editor and the
+       * public page different answers. The shared shape lives in lib/files.js so
+       * the two cannot drift apart.
+       */
+      datasetFiles: normaliseFileList(section.datasetFiles),
       description: section.description || '',
       summary: section.summary || '',
       code: section.code ?? null,

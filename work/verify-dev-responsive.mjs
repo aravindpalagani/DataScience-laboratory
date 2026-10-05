@@ -6,22 +6,22 @@
 import { chromium } from 'playwright'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { stubAdminAccess, stubContent } from './fixtures.mjs'
 
 /*
- * Unlocks Developer Mode through the approved-PIN step, which is now the only
- * route into the editor.
- *
- * There is no bypass. The card resumes its step from localStorage, so seeding
- * step, and the PIN is still verified by Postgres through verify_dev_pin().
- *
- *   $env:DEV_ACCESS_PIN = '<the Developer Mode PIN>'
+ * Developer Mode is opened through the real access card, with the real
+ * verify_dev_pin RPC behind it. The harness answers that RPC, so no secret is
+ * needed and none is printed or stored - but nothing bypasses the gate: the card
+ * is filled and submitted exactly as a person would.
  */
-const ACCESS_PIN = process.env.DEV_ACCESS_PIN
-const canUnlock = Boolean(ACCESS_PIN)
+const ACCESS_PIN = '000000'
 
 const BASE = process.env.BASE_URL || 'http://localhost:4173'
 const SHOTS = join(process.cwd(), 'work', 'shots-dev')
 mkdirSync(SHOTS, { recursive: true })
+
+/* The escape log of each viewport's context, read after the loop. */
+const escapesSeen = []
 
 const VIEWPORTS = [
   { name: 'mobile', width: 375, height: 780 },
@@ -47,22 +47,6 @@ function check(name, ok, detail = '') {
 
 const browser = await chromium.launch()
 
-/*
- * Developer Mode now opens only through an approved access request, so the
- * panel checks below need the real Developer Mode PIN
- * for it. Without them the suite reports what it did verify and stops.
- *
- *   $env:DEV_ACCESS_PIN = '<the Developer Mode PIN>'
- */
-if (!canUnlock) {
-  console.log('[SKIP] the editor checks need an approved access request.')
-  console.log("  $env:DEV_ACCESS_PIN = '<the Developer Mode PIN>'")
-  await browser.close()
-  console.log(`\n${'='.repeat(50)}`)
-  console.log(`${pass} passed, ${fail} failed`)
-  console.log('Editor checks skipped - no approved access request supplied.')
-  process.exit(fail ? 1 : 0)
-}
 /* Accepting the PIN opens the editor, so only click when it is not shown. */
 const ensurePanel = async (page) => {
   if ((await page.locator('.dev-panel').count()) === 0) {
@@ -75,6 +59,10 @@ for (const vp of VIEWPORTS) {
   console.log(`\n${vp.name} (${vp.width}x${vp.height})`)
   const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height } })
   const page = await context.newPage()
+  await stubAdminAccess(page)
+  const contentStub = stubContent(page)
+  /* Read at the end of the iteration, because the log lives on this context. */
+  escapesSeen.push(contentStub.escapes())
   /* Developer Mode no longer uses a browser prompt, so any dialog that appears
      is a defect. It is dismissed so a stray one cannot hang the run. */
   const strayDialogs = []
@@ -111,8 +99,7 @@ for (const vp of VIEWPORTS) {
     `x=${cardBox.x}`)
 
   /* The card opens straight at the PIN step, so just unlock it. */
-  await page.locator('.dev-toggle').click()
-  await page.locator('.dev-access__card').waitFor({ timeout: 15000 })
+  await page.locator('#dev-access-pin').waitFor({ timeout: 15000 })
   await page.locator('#dev-access-pin').fill(ACCESS_PIN)
   await page.locator('.dev-access__card button', { hasText: 'Unlock Developer Mode' }).click()
   await page.locator('.dev-panel').waitFor({ timeout: 25000 })
@@ -175,6 +162,15 @@ for (const vp of VIEWPORTS) {
 
   await context.close()
 }
+
+/*
+ * One context per viewport, so the escape log is collected per context and summed
+ * here. The harness refuses any request that reaches the real project host, which
+ * is what makes this measurable.
+ */
+const escaped = escapesSeen.reduce((all, list) => all.concat(list), [])
+check('no request reached the live database at any width',
+  escaped.length === 0, escaped.join(', '))
 
 await browser.close()
 

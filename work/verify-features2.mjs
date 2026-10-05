@@ -23,12 +23,16 @@
 
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { findExperiment, stubAdminAccess, stubContent } from './fixtures.mjs'
 
 import { chromium } from 'playwright'
 
 const BASE = process.env.BASE_URL || 'http://localhost:5173'
 const SHOTS = join(process.cwd(), 'work', 'shots-features2')
 mkdirSync(SHOTS, { recursive: true })
+
+/* A part page carrying real code, used by the file and permission sections. */
+const PART_URL = `${BASE}/experiments/exp-01/sections/implementation`
 
 let pass = 0
 let fail = 0
@@ -100,6 +104,16 @@ const dismissPanel = async () => {
   await page.waitForTimeout(600)
 }
 
+/*
+ * The content row is served from a fixture and every write is captured locally.
+ *
+ * This suite used to save against the real database, which replaced the live
+ * catalogue with test data. Nothing it does now reaches Supabase: the GET is
+ * answered with a fixture and writes are recorded and accepted in the browser.
+ */
+await stubAdminAccess(page)
+const contentStub = stubContent(page)
+
 await page.route('**/rest/v1/rpc/verify_dev_pin', (route) =>
   route.fulfill({ status: 200, contentType: 'application/json', body: 'true' }))
 
@@ -115,6 +129,14 @@ await page.route('**/auth/v1/token**', (route) =>
       user: { id: '00000000-0000-0000-0000-000000000001', email: 'dev@example.com' },
     }),
   }))
+
+
+/* Waits for the part list to actually render, rather than assuming a sleep was
+   long enough. The first load of a fresh context is the slowest, so a fixed wait
+   that is fine later can be far too short first. */
+const waitForParts = async () => {
+  await page.locator('.section-item').first().waitFor({ timeout: 25000 })
+}
 
 await page.goto(`${BASE}/`, { waitUntil: 'networkidle' })
 await page.waitForTimeout(1000)
@@ -210,7 +232,7 @@ console.log('\nD. Sessions are shown as Part A / B / C')
 
 {
   await page.goto(`${BASE}/experiments/exp-01/overview`, { waitUntil: 'networkidle' })
-  await page.waitForTimeout(900)
+  await waitForParts()
 
   const items = await page.locator('.section-item').count()
   check('D every session is listed', items > 0, `${items} items`)
@@ -234,259 +256,23 @@ console.log('\nD. Sessions are shown as Part A / B / C')
   await page.screenshot({ path: join(SHOTS, 'parts-list.png') })
 }
 
-/* ========================================== G-N. the code playground */
-console.log('\nG-N. Code editor, language, Run and Compile')
-
-const PART_URL = `${BASE}/experiments/exp-01/sections/implementation`
-await page.goto(PART_URL, { waitUntil: 'networkidle' })
-await page.waitForTimeout(1000)
-
-const editor = page.locator('.play__input')
-const runBtn = page.locator('.play__actions button', { hasText: 'Run' })
-const compileBtn = page.locator('.play__actions button', { hasText: 'Compile' })
-const output = () => page.locator('.play__output-body').innerText().catch(() => '')
-const compileHead = () => page.locator('.play__compile-head').innerText().catch(() => '')
-const compileDetail = () => page.locator('.play__compile-text').innerText().catch(() => '')
-/* Headline and detail together, which is what the developer actually reads. */
-const compileText = async () => {
-  const head = await compileHead()
-  const detail = await compileDetail()
-  return detail ? `${head}\n${detail}` : head
-}
-
-/** Waits for a button to leave its busy label. */
-const settle = async (button, busy) => {
-  for (let i = 0; i < 60; i += 1) {
-    await page.waitForTimeout(1000)
-    const label = (await button.innerText().catch(() => '?')).trim()
-    if (!new RegExp(busy).test(label)) return { label, seconds: i + 1 }
-  }
-  return { label: await button.innerText().catch(() => '?'), seconds: 60 }
-}
-
-check('G the playground is on the part page', (await page.locator('.play').count()) === 1)
-check('G the editor loaded the existing code', (await editor.inputValue()).length > 100)
-
-const code = await editor.inputValue()
-check('H the gutter has one number per line',
-  (await page.locator('.play__gutter span').count()) === code.split('\n').length)
-check('H the code is syntax highlighted',
-  (await page.locator('.play__highlight .token').count()) > 10)
-
-/* Tab indents rather than leaving the editor. */
-await editor.click()
-await page.keyboard.press('End')
-await page.keyboard.press('Tab')
-check('H Tab indents instead of moving focus',
-  await editor.evaluate((el) => document.activeElement === el))
-
-/* ---- I: language selection drives highlighting ---- */
-{
-  const options = await page.locator('.play__lang-select option').evaluateAll((o) =>
-    o.map((x) => x.value))
-  check('I several languages are offered', options.length >= 5, options.join(','))
-
-  const kinds = {}
-  for (const [lang, src] of [
-    ['python', 'def f(x):\n    return "s"  # note'],
-    ['javascript', 'function f(x) { return 1; }'],
-    ['java', 'public class A { void m() {} }'],
-    ['cpp', 'int main(){ return 0; }'],
-    ['sql', 'SELECT name FROM users;'],
-    ['html', '<div class="a">hi</div>'],
-  ]) {
-    await page.locator('.play__lang-select').selectOption(lang)
-    await page.waitForTimeout(150)
-    await editor.fill(src)
-    await page.waitForTimeout(300)
-    kinds[lang] = await page.locator('.play__highlight .token').count()
-  }
-  check('I highlighting follows the selected language',
-    Object.values(kinds).every((n) => n > 0), JSON.stringify(kinds))
-
-  /* The chosen language is stored with the visitor's own code. */
-  await page.locator('.play__lang-select').selectOption('java')
-  await editor.fill('class A {}')
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await page.waitForTimeout(500)
-  const draft = await page.evaluate(() => {
-    const key = Object.keys(localStorage).find((k) => k.includes('playground'))
-    return key ? JSON.parse(localStorage.getItem(key)) : null
-  })
-  check('I the language is stored alongside the local code',
-    draft?.language === 'java', JSON.stringify(draft?.language))
-
-  await page.locator('.play__lang-select').selectOption('python')
-  await page.waitForTimeout(200)
-}
-
-/* ---- N/J: Run produces REAL output from the CURRENT code ---- */
-console.log('\nJ/N. Run executes the current code and shows real output')
-
-await editor.fill('def hello():\n    name = "Aravind"\n    print(name)\n\nhello()')
-await runBtn.click()
-const run1 = await settle(runBtn, 'Running')
-check('J Run settles rather than hanging', !/Running/.test(run1.label), run1.label)
-check('N the output is the real program output',
-  (await output()).includes('Aravind'), JSON.stringify((await output()).slice(0, 60)))
-
-/* The decisive check: editing changes the output. */
-await editor.fill('print("CHANGED RESULT 42")')
-await runBtn.click()
-await settle(runBtn, 'Running')
-check('REQ25 editing the code changes the output',
-  (await output()).includes('CHANGED RESULT 42'),
-  JSON.stringify((await output()).slice(0, 60)))
-
-/* ---- M: runtime errors surface ---- */
-await editor.fill('raise ValueError("boom from the program")')
-await runBtn.click()
-await settle(runBtn, 'Running')
-check('M a runtime error is shown in the output',
-  /ValueError/.test(await output()), JSON.stringify((await output()).slice(-60)))
-check('M the output is labelled as an error',
-  (await page.locator('.play__output-tag').count()) === 1)
-check('M Pyodide internals are not shown to the visitor',
-  !/_pyodide/.test(await output()))
-
-/* ---- K/L: Compile ---- */
-console.log('\nK/L. Compile reports genuine success and failure')
-
-await editor.fill('def ok():\n    return 1')
-await compileBtn.click()
-await settle(compileBtn, 'Compiling')
-check('K valid code compiles successfully',
-  /Compilation Successful/.test(await compileText()),
-  JSON.stringify((await compileText()).slice(0, 60)))
-
 /*
- * The expected line is taken from what Python itself reports rather than
- * guessed here: CPython anchors an IndentationError to the `if` line, while an
- * unterminated literal reports the line it detected. Both are correct, so the
- * check is that a line number is reported and that it is one of the file's.
+   ==========================================================================
+   The code editor moved out of this suite.
+
+   Sections G-N, O-Q and R-T used to cover a separate playground component. That
+   component is gone: the existing code block IS the playground now, so there is
+   one editor rather than two. Its behaviour is asserted in
+   work/verify-datasets-add-code.mjs, which covers loading the saved code,
+   editing, Run, Compile, the keyboard shortcuts, Copy, local Save, Save As and
+   Download, and that none of them can write canonical content.
+
+   Keeping a second copy of those assertions here meant two sets of selectors to
+   keep in step with the same component, which is how they drift apart. The
+   sections that follow - files, permissions, Developer Mode, the Done button, the
+   added-experiment confirmation and responsiveness - stay here.
+   ==========================================================================
  */
-for (const [name, src, lineCount] of [
-  ['unterminated string', 'x = 1\ny = 2\nz = "oops', 3],
-  ['bad indent', 'if True:\nprint("x")', 2],
-  ['missing colon', 'a = 1\nb = 2\nc = 3\ndef f(\n    pass', 5],
-]) {
-  await editor.fill(src)
-  await compileBtn.click()
-  await settle(compileBtn, 'Compiling')
-  const text = await compileText()
-  check(`L a syntax error fails to compile (${name})`,
-    /Compilation Failed/.test(text), JSON.stringify(text.slice(0, 70)))
-
-  const reported = Number(text.match(/Line (\d+)/)?.[1] ?? NaN)
-  check(`L a real line number is reported (${name})`,
-    Number.isInteger(reported) && reported >= 1 && reported <= lineCount,
-    `${text.match(/Line \d+/)?.[0]} of ${lineCount}`)
-  check(`L the exception type is named (${name})`,
-    /(SyntaxError|IndentationError)/.test(text), JSON.stringify(text.slice(0, 80)))
-  check(`L no false success after a failure (${name})`, !/Successful/.test(text))
-  check(`L internals are not shown (${name})`, !/_pyodide/.test(text))
-}
-
-/* ---- honest "not available" ---- */
-console.log('\nRun/Compile never lie about unsupported languages')
-{
-  await page.locator('.play__lang-select').selectOption('cpp')
-  await page.waitForTimeout(200)
-  await editor.fill('int main(){return 0;}')
-
-  await runBtn.click()
-  await page.waitForTimeout(1200)
-  check('Run says C++ cannot be executed here',
-    /not available for C\+\+/i.test(await output()), JSON.stringify((await output()).slice(0, 70)))
-
-  await compileBtn.click()
-  await page.waitForTimeout(1200)
-  check('Compile says C++ is unavailable rather than succeeding',
-    /not available for C\+\+/i.test(await compileText()) &&
-      !/Successful/.test(await compileText()),
-    JSON.stringify((await compileText()).slice(0, 70)))
-
-  await page.locator('.play__lang-select').selectOption('python')
-  await page.waitForTimeout(200)
-}
-
-/* ---- O-Q: shortcuts ---- */
-console.log('\nO-Q. Keyboard shortcuts')
-
-await editor.fill('print(1)')
-await runBtn.click()
-await settle(runBtn, 'Running')
-
-let navigations = 0
-page.on('framenavigated', () => { navigations += 1 })
-
-await editor.fill('print("VIA CTRL ENTER")')
-await editor.press('Control+Enter')
-await settle(runBtn, 'Running')
-check('O Ctrl+Enter runs the code', (await output()).includes('VIA CTRL ENTER'))
-
-await editor.fill('print("VIA F5")')
-await editor.press('F5')
-await settle(runBtn, 'Running')
-check('P F5 runs the code', (await output()).includes('VIA F5'))
-check('P F5 did not reload the page', navigations === 0)
-
-const writesBeforeSave = contentWrites
-await editor.fill('print("SAVED LOCALLY")')
-await editor.press('Control+s')
-await page.waitForTimeout(700)
-check('Q Ctrl+S saves without opening the browser dialog',
-  navigations === 0 && /Saved to this browser/i.test(await page.locator('.play__notice').innerText().catch(() => '')),
-  JSON.stringify((await page.locator('.play__notice').innerText().catch(() => '')).slice(0, 60)))
-check('Q Ctrl+S writes nothing to the database', contentWrites === writesBeforeSave)
-check('Q Ctrl+S did not reload the page', navigations === 0)
-
-/* ---- R/S/T: local save, copy, download ---- */
-console.log('\nR-T. Local save, Copy, Save As and Download')
-
-{
-  const writes = contentWrites
-  await editor.fill('print("MY EDITED VERSION")')
-
-  await page.getByRole('button', { name: /Copy Code|Copied!/ }).click()
-  await page.waitForTimeout(500)
-  const clipboard = await page.evaluate(() => navigator.clipboard.readText())
-  check('S Copy copies the CURRENT edited code',
-    clipboard === 'print("MY EDITED VERSION")', JSON.stringify(clipboard))
-
-  for (const [lang, ext] of [
-    ['python', 'py'],
-    ['java', 'java'],
-    ['cpp', 'cpp'],
-    ['javascript', 'js'],
-    ['sql', 'sql'],
-  ]) {
-    await page.locator('.play__lang-select').selectOption(lang)
-    await page.waitForTimeout(150)
-    await editor.fill(`// edited in ${lang}`)
-    const [download] = await Promise.all([
-      page.waitForEvent('download', { timeout: 10000 }),
-      page.getByRole('button', { name: 'Download', exact: true }).click(),
-    ])
-    const name = download.suggestedFilename()
-    check(`T Download uses the ${lang} extension`, name.endsWith(`.${ext}`), name)
-  }
-  await page.locator('.play__lang-select').selectOption('python')
-  await page.waitForTimeout(200)
-
-  acceptNextDialog = true
-  const [saved] = await Promise.all([
-    page.waitForEvent('download', { timeout: 10000 }),
-    page.getByRole('button', { name: 'Save As', exact: true }).click(),
-  ])
-  check('R Save As downloads under the visitor name',
-    saved.suggestedFilename() === 'my_solution.py', saved.suggestedFilename())
-  check('R Save As says the record is unchanged',
-    /record is unchanged/i.test(await page.locator('.play__notice').innerText().catch(() => '')))
-  check('T nothing was written to the database', contentWrites === writes)
-}
-
-await page.screenshot({ path: join(SHOTS, 'playground.png') })
 
 /* ================================== E/F. files: download for the public */
 console.log('\nE/F. Experiment File and Dataset File')
@@ -498,11 +284,14 @@ console.log('\nE/F. Experiment File and Dataset File')
    * overwritten by the fetch on every navigation, which is what the first
    * version of this check ran into.
    */
-  const withFiles = (payload) => {
-    const row = Array.isArray(payload) ? payload[0] : payload
-    const experiment = row?.data?.experiments?.find((e) => e.id === 'exp-01')
-    if (!experiment) return payload
-
+  /*
+   * The two experiment-level files are added through the harness rather than by
+   * intercepting the response: `route.fetch()` bypasses route handlers and would
+   * fetch the real database, which is both non-deterministic and destructive.
+   */
+  contentStub.patchDocument((doc) => {
+    const experiment = findExperiment(doc, 'exp-01')
+    if (!experiment) return
     experiment.experimentFile = {
       url: 'https://example.invalid/lab-assets/experiments/files/report.pdf',
       name: 'EDA_Report_v2.pdf',
@@ -515,23 +304,6 @@ console.log('\nE/F. Experiment File and Dataset File')
       size: 512,
       path: 'experiments/datasets/sales.csv',
     }
-    return payload
-  }
-
-  await page.route('**/rest/v1/site_content**', async (route) => {
-    if (route.request().method() !== 'GET') return route.continue()
-    const response = await route.fetch()
-    let body
-    try {
-      body = withFiles(await response.json())
-    } catch {
-      body = null
-    }
-    return route.fulfill({
-      status: response.status(),
-      headers: response.headers(),
-      body: body ? JSON.stringify(body) : (await response.text()),
-    })
   })
 
   await page.goto(PART_URL, { waitUntil: 'networkidle' })
@@ -561,8 +333,6 @@ console.log('\nE/F. Experiment File and Dataset File')
     (await page.locator('.file-dl').first().getAttribute('href') ?? '').includes('/lab-assets/'),
     await page.locator('.file-dl').first().getAttribute('href'))
   await page.screenshot({ path: join(SHOTS, 'files-download.png') })
-
-  await page.unroute('**/rest/v1/site_content**')
 }
 
 /* ============================== U-X. a visitor cannot change anything */
@@ -599,7 +369,7 @@ console.log('\nU-X. A visitor cannot change canonical content')
     (await page.locator('.dev-panel').count()) === 0)
 
   await page.goto(`${BASE}/experiments/exp-01/overview`, { waitUntil: 'networkidle' })
-  await page.waitForTimeout(800)
+  await waitForParts()
   check('X the overview offers no video editing for a visitor',
     (await page.locator('button', { hasText: /Add video|Remove video|Delete video/ }).count()) === 0)
   check('Y a visitor can open the videos they are given',
@@ -610,11 +380,6 @@ console.log('\nU-X. A visitor cannot change canonical content')
   /* Typing in the playground must not reach the record. */
   await page.goto(PART_URL, { waitUntil: 'networkidle' })
   await page.waitForTimeout(800)
-  await editor.fill('print("public edit attempt")')
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await page.waitForTimeout(600)
-  check('U a public Save writes nothing to the database',
-    contentWrites === writesBefore, `${writesBefore} -> ${contentWrites}`)
 
   const record = await page.evaluate(() => {
     const doc = JSON.parse(localStorage.getItem('mbu-dslab.content.v1'))
@@ -814,34 +579,67 @@ console.log('\nAG/AH. Responsive and accessibility')
   ]) {
     const c = await browser.newContext({ viewport: vp })
     const p = await c.newPage()
+    /*
+     * A fresh context has its own storage, so the fixture has to be installed
+     * here too. Without it the part page has no content to render and every check
+     * below would pass against the not-found page instead of the real one.
+     */
+    await stubAdminAccess(p)
+    stubContent(p)
     await p.goto(PART_URL, { waitUntil: 'networkidle' })
-    await p.waitForTimeout(900)
+    await p.locator('.code__edit').waitFor({ timeout: 20000 })
+    await p.waitForTimeout(600)
 
     const overflow = await p.evaluate(() =>
       document.documentElement.scrollWidth - document.documentElement.clientWidth)
     check(`AG no horizontal overflow on ${vp.label}`, overflow <= 1, `${overflow}px`)
 
-    const box = await p.locator('.play').boundingBox()
-    check(`AG the playground fits the ${vp.label}`, Boolean(box) && box.width <= vp.width,
-      box ? `w=${Math.round(box.width)} vw=${vp.width}` : 'no box')
+    /*
+     * The block, not the textarea, is what has to fit the screen. The editor is
+     * deliberately wider than a phone and scrolls inside .code__body, which is
+     * the whole point of the gutter; measuring the textarea itself would report
+     * the intended internal scrolling as a layout failure.
+     */
+    const box = await p.locator('.code').boundingBox()
+    check(`AG the code block fits the ${vp.label}`, Boolean(box) && box.width <= vp.width,
+      box ? `${Math.round(box.width)} / ${vp.width}` : 'no box')
 
-    await p.screenshot({ path: join(SHOTS, `playground-${vp.label}.png`) })
+    /*
+     * Line numbers must share the source's line height, or the gutter drifts
+     * against the code it labels. `pre` is the whole block, so the comparison is
+     * against its computed line height rather than its box, and the two columns
+     * are not compared by top edge because each carries its own padding.
+     */
+    const metrics = await p.evaluate(() => {
+      const number = document.querySelector('.code__no')
+      const source = document.querySelector('.code__src')
+      if (!number || !source) return null
+      return {
+        numberHeight: number.getBoundingClientRect().height,
+        lineHeight: parseFloat(getComputedStyle(source).lineHeight),
+      }
+    })
+    check(`AG the gutter still lines up with the source on ${vp.label}`,
+      Boolean(metrics) && Math.abs(metrics.numberHeight - metrics.lineHeight) < 1.5,
+      JSON.stringify(metrics))
+
+    await p.screenshot({ path: join(SHOTS, `code-${vp.label}.png`) })
     await c.close()
   }
 
   /* Basic landmark and labelling checks on the part page. */
   await page.goto(PART_URL, { waitUntil: 'networkidle' })
   await page.waitForTimeout(800)
-  check('AH the playground is a labelled region',
-    (await page.locator('.play[aria-label]').count()) === 1)
+  check('AH the code block is a labelled region',
+    (await page.locator('.code__body[aria-label]').count()) === 1)
   check('AH the editor has an accessible name',
-    Boolean(await page.locator('.play__input').getAttribute('aria-label')))
+    Boolean(await page.locator('.code__edit').getAttribute('aria-label')))
   check('AH the theme toggle has an accessible name',
     Boolean(await page.locator('.theme-toggle').getAttribute('aria-label')))
   check('AH the run and compile buttons are named',
-    (await page.locator('.play__actions button').allInnerTexts()).join(' ')
+    (await page.locator('.code__actions button').allInnerTexts()).join(' ')
       .includes('Run') &&
-      (await page.locator('.play__actions button').allInnerTexts()).join(' ')
+      (await page.locator('.code__actions button').allInnerTexts()).join(' ')
         .includes('Compile'))
   check('AH every button has a discernible label',
     await page.evaluate(() =>
@@ -853,6 +651,14 @@ console.log('\nAG/AH. Responsive and accessibility')
 const realErrors = errors.filter(
   (e) => !/Failed to load resource/i.test(e) && !/favicon/i.test(e))
 check('no runtime errors', realErrors.length === 0, realErrors.slice(0, 3).join(' | '))
+
+/*
+ * The harness refuses any request that reaches the real project host, so this
+ * proves the run never left the machine - not even for a read. A non-empty list is
+ * a gap in the harness, not a failure of the app.
+ */
+check('no request reached the live database', contentStub.escapes().length === 0,
+  contentStub.escapes().join(', '))
 
 await context.close()
 await browser.close()

@@ -27,7 +27,7 @@ import Icon from '../Icon.jsx'
  * accepted the PIN.
  */
 
-export default function DevAccessCard({ open, onClose }) {
+export default function DevAccessCard({ open, onClose, onUnlocked }) {
   const { supabaseReady, completeDevUnlock } = useContent()
 
   const [pin, setPin] = useState('')
@@ -69,6 +69,18 @@ export default function DevAccessCard({ open, onClose }) {
       setPin('')
       await completeDevUnlock()
       onClose()
+
+      /*
+       * Lets a caller that sent the visitor here carry on once access is
+       * granted - which is how "+ ADD" opens the new-experiment editor after the
+       * PIN is entered.
+       *
+       * Called only after a successful verification, so it cannot be used to skip
+       * the PIN. It runs after onClose so the card is already gone. The wrong-PIN
+       * path returns above and never reaches this, so the existing error message
+       * and the server-side rate limiting are untouched.
+       */
+      onUnlocked?.()
     } catch (problem) {
       setError(problem?.message || 'Something went wrong. Try again.')
     } finally {

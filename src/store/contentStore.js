@@ -25,6 +25,15 @@ import { RAW_EXPERIMENTS, normaliseExperiment } from '../data/experiments.js'
 import { SITE, STUDENT } from '../config/site.js'
 import { isValidYouTubeId } from '../lib/format.js'
 import { parseYouTubeId } from '../lib/youtube.js'
+import { normaliseFile, normaliseFileList } from '../lib/files.js'
+
+/*
+ * Re-exported so the store remains the single import site for callers that
+ * already depend on it. The definitions themselves live in lib/files.js, because
+ * data/experiments.js needs the identical shape for the views and cannot import
+ * from here without a cycle.
+ */
+export { normaliseFile, normaliseFileList }
 
 export const CONTENT_KEY = 'mbu-dslab.content.v1'
 export const DEV_MODE_KEY = 'mbu-dslab.devmode.v1'
@@ -327,29 +336,17 @@ export function normaliseSection(section) {
     description: section.description ?? '',
     summary: section.summary ?? '',
     videoLink: normaliseSectionVideo(section.videoLink),
+    /*
+     * This part's own dataset files: any number, including none.
+     * normaliseFileList (lib/files.js) also reads the older single-file shape, so
+     * a part saved with one dataset keeps that dataset rather than losing it.
+     */
+    datasetFiles: normaliseFileList(section.datasetFiles),
     code: section.code ?? null,
     codeLanguage: section.codeLanguage || 'python',
     codeFileName: section.codeFileName ?? null,
     output: section.output ?? null,
     outputLabel: section.outputLabel || 'Result',
-  }
-}
-
-/**
- * An uploaded Experiment File or Dataset File, or null.
- *
- * Additive and defaulted: an experiment saved before these fields existed simply
- * has null here, which is the same as never having uploaded one. Nothing is
- * rewritten and no existing record is rejected.
- */
-export function normaliseFile(value) {
-  if (!value || typeof value !== 'object' || !value.url) return null
-  return {
-    url: value.url,
-    /* Preserved from the uploaded file so the download shows the real name. */
-    name: value.name ?? 'download',
-    size: Number.isFinite(value.size) ? value.size : null,
-    path: value.path ?? null,
   }
 }
 
@@ -398,9 +395,9 @@ function normaliseSectionVideo(value) {
     url,
     /*
      * The name the uploaded clip actually had. It is kept through normalisation
-     * so the editor can show the developer which file is attached, rather than
-     * a generated or bucket key. Falls back to the last path segment, which is
-     * the real name for a bundled clip too.
+     * so the editor can show the developer which file is attached, rather than a
+     * generated name or a bucket key. Falls back to the last path segment, which
+     * is the real name for a bundled clip too.
      */
     fileName: value.fileName || fileNameFromUrl(url),
     /* Preserved so the stored object can be removed again later. */
@@ -410,15 +407,15 @@ function normaliseSectionVideo(value) {
   }
 }
 
+/** A stable id for a video that was stored without one. */
+function newVideoId() {
+  return `video-${Math.random().toString(36).slice(2, 9)}`
+}
+
 /** The last meaningful path segment of a clip URL, used as its display name. */
 function fileNameFromUrl(url) {
   const clean = String(url).split(/[?#]/)[0]
   return decodeURIComponent(clean.split('/').pop() || 'video.mp4')
-}
-
-/** A stable id for a video that was stored without one. */
-function newVideoId() {
-  return `video-${Math.random().toString(36).slice(2, 9)}`
 }
 
 /** A new session inside an existing experiment. Letters are derived later. */
@@ -427,6 +424,8 @@ export function createEmptySection(existingCount) {
   return normaliseSection({
     id: `section-${Date.now().toString(36)}`,
     sectionTitle: fallback[existingCount] || `Session ${existingCount + 1}`,
+    /* A new part starts with no datasets. Files are added from Developer Mode. */
+    datasetFiles: [],
   })
 }
 

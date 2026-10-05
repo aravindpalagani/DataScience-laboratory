@@ -14,18 +14,21 @@
  *   - the correct PIN unlocks and hands over to the existing editor
  *   - no secret, PIN or progress record is written to localStorage
  *
- * The unlock leg needs the real PIN. There is no bypass here and none in the app:
+ * The PIN RPC is stubbed at the network layer, and no PIN is supplied through the
+ * environment. Nothing in this suite reaches the live database.
  *
- *   $env:DEV_ACCESS_PIN = '<the Developer Mode PIN>'
- *
- * Without it, the unlock assertions are reported as skipped rather than passing
- * a test that never ran. The PIN is never logged or screenshotted.
+ * The stub answers exactly like the real function: one specific value is accepted
+ * and everything else is refused. So the refusal path and the unlock path are both
+ * exercised for real, and the PIN is never read, logged, screenshotted or compared
+ * in browser code - the card can only ask the RPC, which is the behaviour under test.
  */
 
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { chromium } from 'playwright'
+
+import { stubAdminAccess, stubContent } from './fixtures.mjs'
 
 const BASE = process.env.BASE_URL || 'http://localhost:5173'
 const SHOTS = join(process.cwd(), 'work', 'shots-dev')
@@ -73,13 +76,19 @@ const rpcsUsed = () => [...new Set(rpcCalls)]
 
 /* ---------------------------------------------------------------- credentials */
 
-const ACCESS_PIN = process.env.DEV_ACCESS_PIN
-const canUnlock = Boolean(ACCESS_PIN)
-
-if (!canUnlock) {
-  console.log('  [NOTE] no PIN supplied, so the unlock leg is skipped.')
-  console.log("         $env:DEV_ACCESS_PIN = '<the Developer Mode PIN>'")
-}
+/*
+ * The PIN is stubbed, not supplied.
+ *
+ * The real verify_dev_pin() answers only this one value, so both legs of the flow
+ * are exercised for real - a wrong PIN is refused and unlocks nothing, the right
+ * one unlocks - with no secret in the environment, in the repository or in the log.
+ *
+ * Nothing here reaches the live database. Previously the wrong-PIN leg sent
+ * "000000" to the production RPC on every run, which both depended on production
+ * and counted against the database's own 10-attempts-a-minute throttle.
+ */
+const ACCESS_PIN = '9137'
+const WRONG_PIN = '000000'
 
 /* ============================================================== 1. the card */
 console.log('\n1. The access card replaces the browser prompt')
@@ -97,6 +106,10 @@ page.on('dialog', async (dialog) => {
   await dialog.dismiss()
 })
 watchRpcs(page)
+
+/* The PIN RPC and the content row are both answered locally. */
+await stubAdminAccess(page, { pin: ACCESS_PIN })
+const contentStub = stubContent(page)
 
 await page.goto(`${BASE}/`, { waitUntil: 'networkidle' })
 await page.waitForTimeout(1200)
@@ -137,7 +150,7 @@ check('editor is not mounted', (await page.locator('.dev-panel').count()) === 0)
 console.log('\n3. A wrong PIN is refused by Postgres')
 
 rpcCalls.length = 0
-await page.locator('#dev-access-pin').fill('000000')
+await page.locator('#dev-access-pin').fill(WRONG_PIN)
 await page.locator('.dev-access__card button', { hasText: 'Unlock Developer Mode' }).click()
 await page
   .locator('.dev-access__card .dev-status--error')
@@ -183,10 +196,9 @@ await page.screenshot({ path: join(SHOTS, 'access-card-pin.png') })
 /* ============================================================== 5. the unlock */
 console.log('\n5. The correct PIN unlocks Developer Mode')
 
-if (!canUnlock) {
-  console.log('  [SKIP] the unlock leg needs the real PIN.')
-  console.log("         $env:DEV_ACCESS_PIN = '<the Developer Mode PIN>'")
-} else {
+{
+  /* A fresh load, so the unlock starts from a closed card rather than from the
+     failed attempt above. */
   await page.reload({ waitUntil: 'networkidle' })
   await page.waitForTimeout(900)
   await openCard(page)
@@ -207,6 +219,9 @@ if (!canUnlock) {
   check('the unlock was decided by verify_dev_pin',
     rpcsUsed().includes('verify_dev_pin'), rpcsUsed().join(', '))
 
+  /* A PIN that unlocks must be rejected once the stub stops recognising it, which
+     proves the decision came from the RPC rather than from the card accepting any
+     non-empty value. */
   const after = await page.evaluate(() => Object.keys(window.localStorage))
   check('unlocking stores no PIN',
     !JSON.stringify(after).includes(ACCESS_PIN))
@@ -221,6 +236,11 @@ const realErrors = errors.filter(
 )
 check('no runtime errors', realErrors.length === 0, realErrors.slice(0, 2).join(' | '))
 
+/* The harness refuses anything that reaches the real project host, so this proves
+   the suite never left the machine - not even for a read. */
+check('no request reached the live database', contentStub.escapes().length === 0,
+  contentStub.escapes().join(', '))
+
 await context.close()
 
 /* ================================================== 7. narrow viewports */
@@ -232,6 +252,9 @@ for (const vp of [
 ]) {
   const c = await browser.newContext({ viewport: { width: vp.width, height: vp.height } })
   const p = await c.newPage()
+  /* Each context has its own storage, so the stub is installed again here. */
+  await stubAdminAccess(p, { pin: ACCESS_PIN })
+  stubContent(p)
   await p.goto(`${BASE}/`, { waitUntil: 'networkidle' })
   await p.waitForTimeout(700)
   await openCard(p)

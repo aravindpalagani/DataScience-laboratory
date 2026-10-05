@@ -76,6 +76,20 @@ export function ContentProvider({ children }) {
   const stateRef = useRef(state)
   /* Serialises writes so two quick saves cannot race and lose one. */
   const saveChain = useRef(Promise.resolve())
+  /*
+   * The last document whose write was refused for want of a session.
+   *
+   * This is what makes "+ ADD" durable. Unlocking Developer Mode hands over the
+   * editor but is not itself a session, so the write that creates the new
+   * experiment is attempted before anyone has signed in and RLS refuses it. The
+   * refusal is correct and is still reported - nothing is pretended to have
+   * saved - but the change is also held here, so the moment a session does exist
+   * the newest version is written out instead of being silently lost.
+   *
+   * Only the newest document is kept. Earlier ones are superseded by it, so there
+   * is nothing to replay and no risk of restoring stale content over newer edits.
+   */
+  const deferredWrite = useRef(null)
 
   useEffect(() => {
     stateRef.current = state
@@ -139,9 +153,26 @@ export function ContentProvider({ children }) {
         setStatus(result.ok ? null : { type: 'error', message: result.message })
 
         if (!result.ok) {
+          /*
+           * A write refused only because there is no session yet is not a failure
+           * of the edit - it is the expected moment between unlocking Developer
+           * Mode and signing in. It is still reported honestly, and it is held so
+           * the flush below can complete it rather than lose it.
+           *
+           * Anything else (an RLS refusal, a network error, a bad payload) is a
+           * real failure: reported, and deliberately NOT held for a retry, because
+           * retrying it would either fail identically or overwrite whatever
+           * happened in between.
+           */
+          if (result.reason === 'no-session') {
+            deferredWrite.current = { state: nextState, message: successMessage || null }
+          }
           toast.error(`Failed to save: ${result.message}`)
-          return { ok: false, message: result.message }
+          return { ok: false, message: result.message, reason: result.reason ?? null }
         }
+
+        /* The write landed, so there is nothing left waiting. */
+        deferredWrite.current = null
 
         if (successMessage) toast.success(successMessage)
         setSync((current) => ({ ...current, updatedAt: new Date().toISOString() }))
@@ -246,6 +277,63 @@ export function ContentProvider({ children }) {
   }, [])
 
   const closeDevPanel = useCallback(() => setDevPanelOpen(false), [])
+
+  /* ------------------------------------------- "+ ADD" -> new experiment */
+  /*
+   * The public "+ ADD" button means "create a new experiment", which is an
+   * administrative action. It therefore has to pass the same authorisation as
+   * every other Developer Mode control.
+   *
+   * This counter is that request. A click bumps it; DevToolbar watches it and
+   * either opens the editor straight away (Developer Mode already on) or opens
+   * the EXISTING PIN card and remembers the request until the PIN is accepted.
+   *
+   * It is a counter rather than a boolean so two clicks are two requests, and it
+   * lives here rather than in a component so it survives the PIN card opening and
+   * closing. Nothing here grants access: `completeDevUnlock` still has to be
+   * called by the PIN card, and the server still verifies the PIN.
+   */
+  const [newExperimentRequest, setNewExperimentRequest] = useState(0)
+
+  const requestNewExperiment = useCallback(
+    () => setNewExperimentRequest((count) => count + 1),
+    [],
+  )
+
+  /* Cleared once the editor has acted on it, so it cannot fire twice. */
+  const clearNewExperimentRequest = useCallback(
+    () => setNewExperimentRequest(0),
+    [],
+  )
+
+  /* ---------------------------------------------- deferred write flush */
+  /*
+   * Completes a write that was refused only because no session existed yet.
+   *
+   * Runs on the transition to signed-in, which is the one moment the condition
+   * can change. By then stateRef.current holds the newest document - the deferred
+   * snapshot is only a fallback for the case where the effect fires before any
+   * further edit - so what lands in the database is the current content and never
+   * an older version of it.
+   *
+   * This is the same saveRemoteState call every other save makes, so it is
+   * authorised by exactly the same RLS check. It grants no access, adds no
+   * bypass, and cannot run without a session: the guard below returns early if
+   * there is no user, which is why a visitor can never trigger a write this way.
+   */
+  useEffect(() => {
+    if (!session?.user) return
+    if (!deferredWrite.current) return
+
+    const pending = deferredWrite.current
+    deferredWrite.current = null
+
+    persist(stateRef.current, pending.message).then((result) => {
+      if (result.ok) {
+        toast.success('Saved. The change made before signing in is now stored.')
+      }
+    })
+  }, [session?.user, persist, toast])
 
   /* ---------------------------------------------- one-time migration */
   const runMigration = useCallback(async () => {
@@ -384,6 +472,10 @@ export function ContentProvider({ children }) {
       devPanelOpen,
       openDevPanel,
       closeDevPanel,
+      /* "+ ADD" asks for a new experiment; see requestNewExperiment above. */
+      newExperimentRequest,
+      requestNewExperiment,
+      clearNewExperimentRequest,
 
       /* supabase */
       supabaseReady: remoteReady,
@@ -418,6 +510,10 @@ export function ContentProvider({ children }) {
       devPanelOpen,
       openDevPanel,
       closeDevPanel,
+      /* "+ ADD" asks for a new experiment; see requestNewExperiment above. */
+      newExperimentRequest,
+      requestNewExperiment,
+      clearNewExperimentRequest,
       sync,
       session,
       isAdmin,

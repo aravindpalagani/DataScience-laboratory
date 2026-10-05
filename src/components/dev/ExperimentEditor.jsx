@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { useContent } from '../../store/ContentContext.jsx'
@@ -10,6 +10,7 @@ import { isPlaceholderUrl, parseYouTubeId } from '../../lib/youtube.js'
 import { useUnsavedChangesWarning } from '../../store/toast.jsx'
 import AddedToast from '../AddedToast.jsx'
 import FileButton from '../FileButton.jsx'
+import DatasetFilesField from '../DatasetFilesField.jsx'
 import PartVideo from '../PartVideo.jsx'
 import ConfirmDialog from './ConfirmDialog.jsx'
 import {
@@ -25,7 +26,16 @@ const clone = (value) =>
     ? structuredClone(value)
     : JSON.parse(JSON.stringify(value))
 
-export default function ExperimentEditor({ onSaved }) {
+/*
+ * `createNew` is the "+ ADD" button asking for a blank experiment. It runs the
+ * same startNew() the "Add experiment" button in the list below runs, so there is
+ * one code path for creating an experiment and therefore one set of behaviour.
+ *
+ * Nothing else about this component changes: the top Save is untouched, the field
+ * set is untouched, and a new experiment is a normal record that behaves exactly
+ * like the existing ones once saved.
+ */
+export default function ExperimentEditor({ onSaved, createNew = false, onCreateNewHandled }) {
   const { experiments, addExperiment, saveExperiment, deleteExperiment, moveExperiment } =
     useContent()
 
@@ -74,6 +84,36 @@ export default function ExperimentEditor({ onSaved }) {
      */
     if (record?.id) setAdded(true)
   }
+
+  /*
+   * The "+ ADD" request.
+   *
+   * `handledRef` is what makes this exactly-once. React StrictMode invokes an
+   * effect twice in development, and `onCreateNewHandled` is a fresh function on
+   * every render of the parent, so neither the dependency list nor a state flag
+   * alone can be trusted to keep this to one run. Without the ref, a single click
+   * on "+ ADD" creates two experiments.
+   *
+   * The ref starts FALSE, meaning "no request has been consumed yet". The flag
+   * itself starts false too, and the effect's first action in that state is to
+   * arm the ref rather than create anything - so the genuine first request, the
+   * one that arrives after the flag turns true, is the one that runs.
+   */
+  const handledNewRequest = useRef(false)
+
+  useEffect(() => {
+    /* Flag down: nothing pending, so arm the guard for the next request. */
+    if (!createNew) {
+      handledNewRequest.current = false
+      return
+    }
+    /* Flag up and already consumed: this is the duplicate, so ignore it. */
+    if (handledNewRequest.current) return
+
+    handledNewRequest.current = true
+    startNew()
+    onCreateNewHandled?.()
+  }, [createNew, onCreateNewHandled])
 
   const dirty = draft && original && JSON.stringify(draft) !== JSON.stringify(original)
 
@@ -737,6 +777,21 @@ export default function ExperimentEditor({ onSaved }) {
                       hint="Alternative to uploading a file. Paste a link to use YouTube instead."
                     />
                   </fieldset>
+
+                  {/*
+                    This part's own dataset files. Any number, added and removed
+                    one at a time through the shared FileButton upload control -
+                    no cap, and the original filename is kept so the public
+                    download reads as the file that was actually chosen.
+                  */}
+                  <DatasetFilesField
+                    label={`Part ${letter} dataset files`}
+                    uploadLabel={`Upload a dataset for Part ${letter}`}
+                    files={section.datasetFiles}
+                    onChange={(datasetFiles) =>
+                      patchSection(section.id, { datasetFiles })
+                    }
+                  />
 
                   <CodeField
                     label="Code"

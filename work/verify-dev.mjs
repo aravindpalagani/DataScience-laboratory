@@ -13,6 +13,7 @@
 import { chromium } from 'playwright'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { stubAdminAccess, stubContent } from './fixtures.mjs'
 
 /*
  * Unlocks Developer Mode through the approved-PIN step, which is now the only
@@ -49,6 +50,14 @@ const browser = await chromium.launch()
 const context = await browser.newContext({ viewport: { width: 1500, height: 950 } })
 await context.grantPermissions(['clipboard-read', 'clipboard-write'])
 const page = await context.newPage()
+
+/*
+ * The content row is served from a fixture and every write is captured locally.
+ * Without this the suite reads and WRITES the real database, which has already
+ * replaced the live catalogue with test data once.
+ */
+await stubAdminAccess(page)
+const contentStub = stubContent(page)
 
 /*
  * Any native dialog is a defect: Developer Mode must be reached in-page.
@@ -580,6 +589,14 @@ check('off state persisted across refresh', (await page.locator('.dev-toggle.is-
  * 12. No runtime errors anywhere in the flow
  * ==================================================================== */
 check('no runtime errors during the entire flow', errors.length === 0, errors.slice(0, 3).join(' | '))
+
+/*
+ * The harness refuses any request that reaches the real project host, so this
+ * proves the run never left the machine - not even for a read. A non-empty list is
+ * a gap in the harness, not a failure of the app.
+ */
+check('no request reached the live database', contentStub.escapes().length === 0,
+  contentStub.escapes().join(', '))
 
 await browser.close()
 

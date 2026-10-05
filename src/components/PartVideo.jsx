@@ -174,7 +174,7 @@ function HoverPartVideo({ part, video, title, className }) {
            */
           <span className="part-video__tile" aria-hidden="true">
             <Icon name="play" size={14} />
-            <span className="part-video__tile-text">{video.youtubeVideoId}</span>
+            <span className="part-video__tile-text">YouTube</span>
           </span>
         )
       ) : (

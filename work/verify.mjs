@@ -3,7 +3,7 @@
  *
  * Walks the full flow described in the brief and asserts the behaviours that a
  * static build cannot prove: no runtime errors, no horizontal overflow at any
- * breakpoint, real search filtering, the drawer transition, hover-to-play,
+ * breakpoint, real search filtering, the "+ ADD" gate, hover-to-play,
  * independent code scrolling, copy-to-clipboard and back navigation.
  *
  * Run against the dev server:  node work/verify.mjs
@@ -11,6 +11,7 @@
 import { chromium } from 'playwright'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { stubAdminAccess, stubContent } from './fixtures.mjs'
 
 const BASE = process.env.BASE_URL || 'http://localhost:5173'
 const SHOTS = join(process.cwd(), 'work', 'shots')
@@ -94,6 +95,17 @@ for (const route of ROUTES) {
 
 /* ================================================== 2. the MBU logo loads */
 console.log('\n2. Official MBU logo')
+
+/*
+ * The content row is served from a fixture and every write is captured locally.
+ *
+ * This suite used to save against the real database, which replaced the live
+ * catalogue with test data. Nothing it does now reaches Supabase: the GET is
+ * answered with a fixture and writes are recorded and accepted in the browser.
+ */
+await stubAdminAccess(page)
+const contentStub = stubContent(page)
+
 await page.goto(`${BASE}/`, { waitUntil: 'networkidle' })
 const logo = page.locator('.uni-card__logo img')
 const logoBox = await logo.boundingBox()
@@ -207,60 +219,42 @@ await search.press('Escape')
 await page.waitForTimeout(250)
 check('Escape clears the search', (await cards.count()) === totalCards, `${await cards.count()}`)
 
-/* ================================================== 6. ADD drawer */
-console.log('\n6. "+ ADD" experiment selection drawer')
-await page.locator('.btn--add').click()
-await page.waitForTimeout(400)
-check('drawer opens', await page.locator('.drawer').isVisible())
-check('drawer is a modal dialog', (await page.locator('[role="dialog"][aria-modal="true"]').count()) === 1)
-check('drawer lists every experiment', (await page.locator('.drawer .pick').count()) === totalCards,
-  `${await page.locator('.drawer .pick').count()} vs ${totalCards}`)
-check('overlay is shown', await page.locator('.overlay').isVisible())
-
+/* ================================================== 6. "+ ADD" authorisation */
+console.log('\n6. "+ ADD" asks for authorisation before creating anything')
 /*
- * Regression guard: the page-transition wrapper animates its transform, and a
- * transformed ancestor becomes the containing block for fixed children. Verify
- * the panel is genuinely pinned to the viewport rather than to the page.
+ * This section used to test an experiment-selection drawer. "+ ADD" is now the
+ * control that CREATES a new experiment, which is an administrative action, so a
+ * visitor without Developer Mode is sent to the existing PIN screen and nothing is
+ * created. The drawer itself is gone; its behaviour is covered in
+ * verify-datasets-add-code.mjs, and this suite keeps the public-surface guarantee.
  */
-const drawerGeom = await page.evaluate(() => {
-  const b = document.querySelector('.drawer').getBoundingClientRect()
-  const o = document.querySelector('.overlay').getBoundingClientRect()
-  const btn = document.querySelector('.drawer__foot .btn--primary')
-  return {
-    drawerTop: Math.round(b.top),
-    drawerBottom: Math.round(b.bottom),
-    overlayTop: Math.round(o.top),
-    overlayBottom: Math.round(o.bottom),
-    vh: window.innerHeight,
-    openBtnInView: btn.getBoundingClientRect().bottom <= window.innerHeight + 1,
-  }
-})
-check('drawer is pinned to the viewport top', drawerGeom.drawerTop === 0, JSON.stringify(drawerGeom))
-check('drawer fills the viewport height',
-  Math.abs(drawerGeom.drawerBottom - drawerGeom.vh) <= 1, JSON.stringify(drawerGeom))
-check('overlay covers the whole viewport',
-  drawerGeom.overlayTop === 0 && Math.abs(drawerGeom.overlayBottom - drawerGeom.vh) <= 1,
-  JSON.stringify(drawerGeom))
-check('the Open button is within the viewport', drawerGeom.openBtnInView)
-check('drawer is portalled to the body',
-  await page.evaluate(() => document.body.lastElementChild?.classList.contains('drawer')))
-
-await page.locator('.drawer .pick').nth(0).click()
-await page.waitForTimeout(200)
-check('row marks as selected', await page.locator('.drawer .pick').nth(0).evaluate((el) => el.classList.contains('is-selected')))
-check('footer reflects the shortlist',
-  (await page.locator('.drawer__foot-note').innerText()).includes('1 experiment'))
-
-await page.keyboard.press('Escape')
-await page.waitForTimeout(400)
-check('Escape closes the drawer', (await page.locator('.drawer').count()) === 0)
-
 await page.locator('.btn--add').click()
-await page.waitForTimeout(400)
-await page.locator('.drawer__foot .btn--primary').click()
-await page.waitForTimeout(700)
-check('Open navigates to the preview view', page.url().includes('/experiments/exp-01/preview'), page.url())
-check('preview view loaded', (await page.locator('.name-panel__value').count()) === 1)
+await page.locator('#dev-access-pin').waitFor({ timeout: 15000 })
+
+check('"+ ADD" opens the PIN screen', (await page.locator('#dev-access-pin').count()) === 1)
+check('it is announced as a dialog', (await page.locator('#dev-access-pin').locator('xpath=ancestor::section[@role="dialog"]').count()) === 1)
+check('it is labelled for assistive technology',
+  (await page.locator('#dev-access-title').count()) === 1)
+check('its scrim covers the viewport',
+  await page.evaluate(() => {
+    const scrim = document.querySelector('.dev-access__scrim')
+    if (!scrim) return false
+    const r = scrim.getBoundingClientRect()
+    return Math.round(r.top) === 0 && Math.abs(Math.round(r.bottom) - window.innerHeight) <= 1
+  }))
+/* Focus must be reachable, and the field must be operable from the keyboard. */
+await page.locator('#dev-access-pin').focus()
+check('the PIN field is operable from the keyboard',
+  await page.evaluate(() => document.activeElement?.id === 'dev-access-pin'))
+check('it is portalled to the body',
+  await page.evaluate(() => Boolean(document.querySelector('body > .dev-access'))))
+
+/* The card must be reachable with the keyboard and dismissible with Escape. */
+await page.keyboard.press('Escape')
+await page.waitForTimeout(500)
+check('Escape dismisses it', (await page.locator('#dev-access-pin').count()) === 0)
+check('and nothing was created', (await page.locator('.exp-card').count()) === totalCards,
+  `${await page.locator('.exp-card').count()} vs ${totalCards}`)
 
 /* ================================================== 7. hover-to-play video */
 console.log('\n7. Hover-to-play preview video')
@@ -346,10 +340,18 @@ check('section title is "E. IMPLEMENTATION"',
  * player running the shared placeholder clip. Both branches are checked: a part
  * with no video shows no player, and it never borrows the placeholder clip.
  */
+/*
+ * A part's video can be one of three things, and showing the wrong one is the bug
+ * this guards: a stored clip (.player), a YouTube link (the click-to-load facade),
+ * or nothing at all (the honest empty state). Exactly one of the three must render,
+ * and never a player standing in for another part's footage.
+ */
 const hasPlayer = (await page.locator('.player video').count()) > 0
+const hasYouTube = (await page.locator('.part-video .yt__poster').count()) > 0
 const hasEmptyState = (await page.locator('.part-video--empty').count()) === 1
-check('the part shows either its own video or an honest empty state',
-  hasPlayer !== hasEmptyState, `player=${hasPlayer} empty=${hasEmptyState}`)
+const shown = [hasPlayer, hasYouTube, hasEmptyState].filter(Boolean).length
+check('the part shows exactly one of its own video, a YouTube facade, or an empty state',
+  shown === 1, `player=${hasPlayer} youtube=${hasYouTube} empty=${hasEmptyState}`)
 
 if (hasPlayer) {
   check('native video controls present',
@@ -368,7 +370,12 @@ check('no still image is used in place of the part video',
 
 check('CODE block present', (await page.locator('.code').count()) === 1)
 const lineCount = await page.locator('.code__no').count()
-const codeLines = await page.locator('.code__src code').innerText()
+/*
+ * `innerText` appends a newline to a block element, so splitting it directly
+ * yields one phantom empty line and the count is always one too high. Strip that
+ * before counting, otherwise this asserts nothing but its own artefact.
+ */
+const codeLines = (await page.locator('.code__src code').innerText()).replace(/\n$/, '')
 check('gutter has one number per line', lineCount === codeLines.split('\n').length, `${lineCount} vs ${codeLines.split('\n').length}`)
 check('line numbers start at 1', (await page.locator('.code__no').first().innerText()) === '1')
 check('syntax highlighting applied', (await page.locator('.code__src .token').count()) > 10,
@@ -393,17 +400,27 @@ check('code scrolls internally', scrolled.after > scrolled.before, JSON.stringif
 check('page did not scroll with the code', scrolled.pageY === 0, `pageY=${scrolled.pageY}`)
 
 /* copy code */
-await page.locator('.code__copy').click()
+const editorText = await page.locator('.code__edit').inputValue()
+await page.getByLabel('Copy the complete code to the clipboard').click()
 await page.waitForTimeout(300)
-check('copy button shows "Copied!"', (await page.locator('.code__copy').innerText()).includes('Copied!'))
+check('copy button shows "Copied!"',
+  (await page.getByLabel('Code copied to clipboard').innerText()).includes('Copied!'))
 const clip = await page.evaluate(() => navigator.clipboard.readText())
-check('clipboard holds the full code', clip.startsWith('"""') && clip.includes('pd.read_csv'), `${clip.length} chars`)
+/*
+ * Copy must give back exactly what is in the editor, not the stored listing.
+ * Line endings are normalised first: the clipboard hands back CRLF, which is
+ * the same text and must not be reported as a mismatch.
+ */
+check('clipboard holds exactly the current editor text',
+  clip.replace(/\r\n/g, '\n') === editorText.replace(/\r\n/g, '\n'),
+  `${clip.length} vs ${editorText.length} chars`)
 check('copy result announced', (await page.locator('.code__foot').innerText()).toLowerCase().includes('copied'))
 
 /* result block */
 await page.goto(`${BASE}/experiments/exp-01/sections/result`, { waitUntil: 'networkidle' })
 check('result section shows output console', (await page.locator('.output').count()) === 1)
-check('output has captured text', (await page.locator('.output__body').innerText()).includes('Rows and columns'))
+check('output has captured text', /columns:\s*2/.test(await page.locator('.output__body').innerText()),
+  (await page.locator('.output__body').innerText()).replace(/\s+/g, ' ').slice(0, 60))
 check('result heading correct',
   (await page.locator('.detail__section-title').innerText()).replace(/\s+/g, ' ').trim().toUpperCase() === 'F. RESULT')
 
@@ -528,7 +545,25 @@ check('focus ring is visible on buttons', await page.evaluate(() => {
 }))
 
 await page.goto(`${BASE}/experiments/exp-01/sections/implementation`, { waitUntil: 'networkidle' })
-check('code region is keyboard reachable', await page.locator('.code__body').evaluate((el) => el.tabIndex === 0))
+/*
+ * The code block must be reachable and operable from the keyboard. On a part page
+ * it is the editable playground, where the textarea is the focus target and the
+ * scroll container is deliberately not itself focusable; on a read-only listing
+ * there is no textarea, so the region carries tabIndex 0. Either way, focusing it
+ * must land inside .code.
+ */
+const focusLanded = await page.evaluate(() => {
+  const block = document.querySelector('.code')
+  const target = block.querySelector('.code__edit') || block.querySelector('.code__body')
+  target.focus()
+  return {
+    inside: block.contains(document.activeElement),
+    tag: document.activeElement.tagName,
+    regionFocusable: block.querySelector('.code__body')?.tabIndex === 0,
+  }
+})
+check('code region is keyboard reachable', focusLanded.inside,
+  JSON.stringify(focusLanded))
 check('skip link target exists', await page.locator('#main').count() === 1)
 
 /* ================================================== 16. screenshots */
@@ -560,6 +595,12 @@ for (const [name, path, width, height, fullPage] of shots) {
   await page.screenshot({ path: join(SHOTS, `${name}.png`), fullPage })
   check(`screenshot ${name}`, true)
 }
+
+/* The harness refuses any request that reaches the real project host, so this
+   proves the run never left the machine - not even for a read. A non-empty list is
+   a gap in the harness, not a failure of the app. */
+check('no request reached the live database', contentStub.escapes().length === 0,
+  contentStub.escapes().join(', '))
 
 await browser.close()
 

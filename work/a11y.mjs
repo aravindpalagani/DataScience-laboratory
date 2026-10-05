@@ -9,6 +9,7 @@ import { chromium } from 'playwright'
 import { createRequire } from 'node:module'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { stubAdminAccess, stubContent } from './fixtures.mjs'
 
 const require = createRequire(import.meta.url)
 const axePath = require.resolve('axe-core/axe.min.js')
@@ -27,6 +28,14 @@ const PAGES = [
 
 const browser = await chromium.launch()
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+
+/*
+ * The content row is served from a fixture and every write is captured locally.
+ * Without this the suite reads and WRITES the real database, which has already
+ * replaced the live catalogue with test data once.
+ */
+await stubAdminAccess(page)
+const contentStub = stubContent(page)
 
 let total = 0
 
@@ -62,6 +71,17 @@ for (const [name, path] of PAGES) {
       for (const n of v.nodes) console.log(`         ${n.target}`)
     }
   }
+}
+
+/*
+ * The harness refuses any request that reaches the real project host. This proves
+ * the audit itself was served from the fixture, so an accessibility pass can never
+ * be reporting on live content.
+ */
+const escaped = contentStub.escapes()
+if (escaped.length) {
+  console.log(`[FAIL] requests reached the live database: ${escaped.join(', ')}`)
+  total += escaped.length
 }
 
 await browser.close()

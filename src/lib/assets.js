@@ -26,6 +26,12 @@ const PREFIX = {
    * experiment can hold two different clips and neither replaces the other.
    */
   partVideo: 'experiments/part-videos',
+  /*
+   * A part's own dataset files, kept apart from the experiment-level
+   * experiments/datasets folder so the two never collide. Each upload still gets
+   * a unique key from buildObjectKey, so a part can hold any number of files.
+   */
+  partDataset: 'experiments/part-datasets',
 }
 
 /**

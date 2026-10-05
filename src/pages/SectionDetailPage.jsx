@@ -4,7 +4,6 @@ import { useExperiment, useContent } from '../store/ContentContext.jsx'
 import { DevBar } from '../components/dev/DevBar.jsx'
 import { sectionPath } from '../components/ContextBar.jsx'
 import CodeBlock from '../components/CodeBlock.jsx'
-import CodePlayground from '../components/CodePlayground.jsx'
 import FileDownload from '../components/FileDownload.jsx'
 import Icon from '../components/Icon.jsx'
 import OutputBlock from '../components/OutputBlock.jsx'
@@ -131,6 +130,8 @@ export default function SectionDetailPage() {
                 Code
               </p>
               <CodeBlock
+                experiment={experiment}
+                part={section}
                 code={section.code}
                 language={section.codeLanguage}
                 fileName={section.codeFileName}
@@ -143,7 +144,7 @@ export default function SectionDetailPage() {
             <section className="block" id="files" aria-label="Experiment files">
               <p className="block__label">
                 <Icon name="fileText" size={15} />
-                Files
+                Experiment files
               </p>
               <div className="files">
                 {experiment.experimentFile && (
@@ -159,10 +160,28 @@ export default function SectionDetailPage() {
             </section>
           )}
 
-          {/* ------------------------------------------- playground */}
-          {section.code && (
-            <section className="block" id="playground" aria-label="Code playground">
-              <CodePlayground experiment={experiment} part={section} />
+          {/* ------------------------------------------ this part's datasets */}
+          {section.datasetFiles.length > 0 && (
+            <section className="block" id="datasets" aria-label="Dataset files for this part">
+              {/*
+                The count is in the label rather than in a separate sentence, so
+                this matches how every other block on the page is headed and adds
+                no new text style.
+              */}
+              <p className="block__label">
+                <Icon name="fileText" size={15} />
+                Dataset files ({section.datasetFiles.length})
+              </p>
+
+              <div className="files">
+                {section.datasetFiles.map((file) => (
+                  <FileDownload
+                    key={file.path || file.url}
+                    file={file}
+                    label="Download dataset"
+                  />
+                ))}
+              </div>
             </section>
           )}
 

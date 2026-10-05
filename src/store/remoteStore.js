@@ -119,8 +119,19 @@ export async function saveRemoteState(state) {
   const user = sessionData?.session?.user
 
   if (!user) {
+    /*
+     * `reason` is what lets the caller tell this apart from a write the database
+     * actually rejected.
+     *
+     * The distinction matters: a missing session is a timing problem the caller
+     * can resolve by waiting for the sign-in to finish, whereas an RLS refusal or
+     * a network error is a real failure that must be reported and not retried
+     * silently. Matching on the message text would break the moment the wording
+     * changed, so the reason travels as data.
+     */
     return {
       ok: false,
+      reason: 'no-session',
       message: 'You are not signed in as the administrator, so nothing was saved.',
     }
   }

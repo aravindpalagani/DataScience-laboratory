@@ -494,6 +494,169 @@
   color: var(--code-fg);
 }
 
+/* ---- editable code block -------------------------------------------------
+ *
+ * The code block IS the playground, so these layers extend the rules above
+ * rather than introducing a second component. Two additions only:
+ *
+ * .code__col  a positioned wrapper, so the editor can be pinned to the source
+ *             column without disturbing the grid the gutter depends on.
+ * .code__edit a real <textarea> over the highlighted <pre>, sharing its font,
+ *             line height and padding exactly, so the caret lands on the glyph it
+ *             is between. Its own text is transparent; the layer beneath
+ *             supplies the colour.
+ */
+.code__col {
+  position: relative;
+}
+
+.code__edit {
+  position: absolute;
+  inset: 0;
+  /* Matches .code__src exactly: same font, size, leading and padding. */
+  margin: 0;
+  padding: var(--sp-4) var(--sp-5);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  line-height: 1.7;
+  white-space: pre;
+  tab-size: 4;
+  /* The highlight behind supplies the visible text. */
+  color: transparent;
+  caret-color: var(--code-fg);
+  background: transparent;
+  border: 0;
+  outline: none;
+  resize: none;
+  /* The container scrolls, not this, so the two layers can never desync. */
+  overflow: hidden;
+}
+
+.code__edit::selection {
+  background: rgba(144, 172, 214, 0.32);
+}
+
+.code--live .code__body:focus-within {
+  outline: 2px solid var(--mbu-gold);
+  outline-offset: -2px;
+}
+
+/* The language picker, matching the existing action chip beside it. */
+.code__langpick {
+  display: inline-flex;
+  flex: none;
+}
+
+.code__langsel {
+  min-height: 1.875rem;
+  padding: 0 0.5rem;
+  font-family: inherit;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: #c3d2e6;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: var(--r-xs);
+  cursor: pointer;
+}
+
+.code__langsel:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+.code__langsel:focus-visible {
+  outline: 2px solid var(--mbu-gold);
+  outline-offset: 2px;
+}
+
+.code__langsel option {
+  color: #0b1220;
+  background: #fff;
+}
+
+/* Run and compile output, inside the same block. */
+.code__out {
+  border-top: 1px solid var(--code-line);
+  background: var(--code-bg-alt);
+}
+
+.code__out-head {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: var(--sp-2) var(--sp-4);
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  /* 5.30:1 against --code-bg-alt, as .code__count already is. */
+  color: #7b8fab;
+}
+
+.code__out-tag {
+  margin-left: auto;
+  padding: 0.1rem 0.4rem;
+  font-size: 0.5625rem;
+  letter-spacing: 0.06em;
+  color: #fff;
+  text-transform: uppercase;
+  background: #b4232c;
+  border-radius: var(--r-xs);
+}
+
+.code__out--error .code__out-head,
+.code__out--unavailable .code__out-head {
+  color: #f0a0a6;
+}
+
+.code__out--ok .code__out-head {
+  color: #6ee7b7;
+}
+
+.code__out-body {
+  margin: 0;
+  padding: 0 var(--sp-4) var(--sp-3);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  line-height: 1.6;
+  color: var(--code-fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 22rem;
+  overflow-y: auto;
+}
+
+.code__out--error .code__out-body,
+.code__out--unavailable .code__out-body {
+  color: #f0a0a6;
+}
+
+/* The per-part dataset list in Developer Mode, reusing .dev-file. */
+.dev-filelist {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  margin: 0 0 var(--sp-2);
+  padding: 0;
+  list-style: none;
+}
+
+.dev-file__name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  font-size: var(--fs-sm);
+  color: var(--ink-800);
+  text-decoration: none;
+}
+
+.dev-file__name:hover {
+  color: var(--mbu-red-600);
+  text-decoration: underline;
+}
+
 .code__foot {
   display: flex;
   align-items: center;

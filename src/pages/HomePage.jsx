@@ -2,7 +2,6 @@ import { useCallback, useDeferredValue, useMemo, useState } from 'react'
 import { searchExperiments as filterExperiments } from '../data/experiments.js'
 import { useAddedExperiments } from '../hooks/useAddedExperiments.js'
 import { useExperiments, useContent } from '../store/ContentContext.jsx'
-import AddExperimentDrawer from '../components/AddExperimentDrawer.jsx'
 import { DevBar } from '../components/dev/DevBar.jsx'
 import ExperimentCard from '../components/ExperimentCard.jsx'
 import Icon from '../components/Icon.jsx'
@@ -19,9 +18,8 @@ import UniversityHeaderCard from '../components/UniversityHeaderCard.jsx'
  */
 export default function HomePage() {
   const [query, setQuery] = useState('')
-  const [drawerOpen, setDrawerOpen] = useState(false)
   const shortlist = useAddedExperiments()
-  const { devMode, openDevPanel } = useContent()
+  const { devMode, openDevPanel, requestNewExperiment } = useContent()
 
   /*
    * Reads live content instead of the frozen RAW_EXPERIMENTS constant, so an
@@ -107,10 +105,18 @@ export default function HomePage() {
                 </span>
               </div>
 
+              {/*
+                "+ ADD" creates a NEW experiment. That is an administrative
+                action, so it goes through the same authorisation as every other
+                Developer Mode control: with Developer Mode off it opens the
+                existing PIN card and continues into the editor once the PIN is
+                accepted. A visitor cannot create an experiment by clicking this,
+                and no second PIN screen is involved.
+              */}
               <button
                 type="button"
                 className="btn btn--primary btn--add"
-                onClick={() => setDrawerOpen(true)}
+                onClick={requestNewExperiment}
               >
                 <span className="btn__plus" aria-hidden="true">
                   <Icon name="plus" size={15} strokeWidth={2.4} />
@@ -154,12 +160,6 @@ export default function HomePage() {
           <StudentIdCard />
         </aside>
       </div>
-
-      <AddExperimentDrawer
-        open={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
-        shortlist={shortlist}
-      />
     </>
   )
 }

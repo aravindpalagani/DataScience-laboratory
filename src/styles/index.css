@@ -4,10 +4,13 @@
 @import './media.css';
 @import './pages.css';
 /*
- * Added surfaces: code playground, file downloads, added-experiment
- * confirmation. These only define their own .play__*, .file-dl, .dev-file and
- * .added-toast classes, and reuse the .btn rules from components.css rather than
- * restating them.
+ * Added surfaces: file downloads, the added-experiment confirmation and the
+ * per-part video block. These only define their own .file-dl, .files, .dev-file,
+ * .dev-filelist, .part-video and .added-toast classes, and reuse the .btn rules
+ * from components.css rather than restating them.
+ *
+ * The code editor's editable layers live in media.css, next to the existing
+ * .code rules, because the editor is that code block rather than a new surface.
  */
 @import './playground.css';
 /* Developer Mode is the last layer so it can always win on specificity. */

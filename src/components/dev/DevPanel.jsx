@@ -29,7 +29,18 @@ const TABS = [
  * It is only mounted while Developer Mode is on, so nothing of it exists in the
  * normal student experience.
  */
-export default function DevPanel({ open, onClose }) {
+/*
+ * `createNew` asks the experiments tab to open a BLANK experiment - the path the
+ * public "+ ADD" button takes once Developer Mode is authorised. It is a separate
+ * input from `open` on purpose: opening the panel and creating something in it
+ * are different decisions, and folding them together would make the panel open a
+ * new experiment on every visit.
+ *
+ * `onCreateNewHandled` reports that the request has been consumed, so it fires
+ * once rather than on every re-render. Neither prop touches the top Save or the
+ * footer Done button below.
+ */
+export default function DevPanel({ open, onClose, createNew = false, onCreateNewHandled }) {
   const { devMode, status, clearStatus, resetToDefaults, storage, pinAccepted } = useContent()
   const [tab, setTab] = useState('experiments')
   const [confirmReset, setConfirmReset] = useState(false)
@@ -149,7 +160,13 @@ export default function DevPanel({ open, onClose }) {
               </div>
             )}
 
-            {tab === 'experiments' && <ExperimentEditor onSaved={() => setExperimentSaved(true)} />}
+            {tab === 'experiments' && (
+        <ExperimentEditor
+          onSaved={() => setExperimentSaved(true)}
+          createNew={createNew}
+          onCreateNewHandled={onCreateNewHandled}
+        />
+      )}
             {tab === 'students' && <StudentEditor />}
             {tab === 'site' && <SiteSettingsEditor />}
             {tab === 'data' && <DataTab onReset={() => setConfirmReset(true)} usageRatio={usageRatio} />}
