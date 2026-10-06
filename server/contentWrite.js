@@ -277,7 +277,24 @@ export function createContentWriteHandler({
           apikey: serviceKey,
           authorization: `Bearer ${serviceKey}`,
           'content-type': 'application/json',
-          prefer: 'return=representation',
+          /*
+           * `resolution=merge-duplicates` is what makes this an UPSERT.
+           *
+           * A PostgREST POST is an INSERT, full stop. The `?on_conflict=id` on the
+           * URL only names which unique constraint to use *once* a resolution strategy
+           * is in effect - it does not turn an insert into one. Without this header
+           * the statement was `INSERT INTO site_content ...` against a table that
+           * already holds id="main", so every save came back:
+           *
+           *   23505 duplicate key value violates unique constraint "site_content_pkey"
+           *
+           * With it, PostgREST emits INSERT ... ON CONFLICT (id) DO UPDATE, which is
+           * atomic, updates the one canonical row in place, and creates that row when
+           * it is absent. No DELETE-then-INSERT, and no possibility of a second "main".
+           *
+           * `return=representation` is kept so the response carries the stored row.
+           */
+          prefer: 'resolution=merge-duplicates,return=representation',
         },
         body: JSON.stringify(payload),
       })
