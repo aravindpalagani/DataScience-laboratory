@@ -356,7 +356,19 @@ export function createAssetUploadHandler({
         status: 200,
         body: {
           mode: 'proxy',
-          uploadUrl: `/api/upload/blob?path=${encodeURIComponent(path)}`,
+          /*
+           * The URL must be one Vercel actually routes.
+           *
+           * Vercel maps a file to exactly one path: api/upload.js serves
+           * /api/upload and nothing else. An earlier version handed out
+           * /api/upload/blob, which has no file behind it, so the browser's PUT was
+           * answered by the platform with a 404 and every upload failed - while the
+           * dev server, which matched the sub-path itself, passed all its tests.
+           *
+           * PUT is already handled on /api/upload and the path arrives as a query
+           * parameter, so this is the same request on a path that exists.
+           */
+          uploadUrl: `/api/upload?path=${encodeURIComponent(path)}`,
           path,
           url: publicUrl,
           name,

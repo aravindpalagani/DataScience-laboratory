@@ -441,6 +441,119 @@ console.log('\n9. The service-role key never appears in a response')
   void responses
 }
 
+/* ===================================================================
+   10. every URL the server hands the browser is one Vercel can route
+   =================================================================== */
+console.log('\n10. Every URL handed to the browser is a path Vercel routes')
+
+{
+  /*
+   * The routable set is derived from the api/ directory rather than hard-coded.
+   *
+   * Vercel maps one file to one path: api/upload.js serves /api/upload and nothing
+   * beneath it. A request for /api/upload/blob therefore reaches the platform, which
+   * answers 404, and the browser's upload fails. Nothing in this project failed to
+   * notice, because the dev server and the test harness both matched that sub-path
+   * themselves - so the check below asks the only question that matters: does a file
+   * exist that Vercel could route this path to?
+   */
+  const { readdirSync, statSync } = await import('node:fs')
+  const { join, relative, sep } = await import('node:path')
+  const { fileURLToPath } = await import('node:url')
+
+  const apiDir = fileURLToPath(new URL('../api', import.meta.url))
+  /* Measured from the project root, so a file at api/upload.js yields /api/upload
+     rather than /upload - the path a browser actually requests. */
+  const projectRoot = fileURLToPath(new URL('..', import.meta.url))
+
+  /** api/<name>.js -> /api/<name>, and api/<name>/index.js -> /api/<name>. */
+  const routable = new Set()
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir)) {
+      const full = join(dir, entry)
+      if (statSync(full).isDirectory()) {
+        walk(full)
+        continue
+      }
+      if (!entry.endsWith('.js')) continue
+      const rel = relative(projectRoot, full).split(sep).join('/').replace(/\.js$/, '')
+      routable.add(rel.endsWith('/index') ? `/${rel.slice(0, -'/index'.length)}` : `/${rel}`)
+    }
+  }
+  walk(apiDir)
+
+  check('the api/ directory yields routes', routable.size >= 2, [...routable].join(', '))
+  check('and /api/upload is one of them', routable.has('/api/upload'), [...routable].join(', '))
+
+  const { calls, fetchImpl } = recorder()
+  const handler = createAssetUploadHandler({ fetchImpl })
+
+  /* A small file takes the proxy route, so this is the URL that gets used. */
+  const permit = await ask(handler, csv)
+  const handed = new URL(permit.body.uploadUrl, 'https://site.invalid')
+
+  check('the proxy URL is backed by a function that exists',
+    routable.has(handed.pathname),
+    `${handed.pathname} is not in ${[...routable].join(', ')}`)
+
+  check('and no sub-path is invented that api/ cannot serve',
+    !permit.body.uploadUrl.startsWith('/api/upload/'),
+    permit.body.uploadUrl)
+
+  check('it stays a same-origin path, so no CORS and no credential is attached',
+    permit.body.uploadUrl.startsWith('/'), permit.body.uploadUrl)
+
+  check('the object path travels as a query parameter, not as a route',
+    handed.searchParams.get('path') === permit.body.path,
+    `${handed.search} vs ${permit.body.path}`)
+
+  /* The browser must be able to finish the exchange on exactly that URL. */
+  const done = await handler({
+    method: 'PUT',
+    headers: { 'content-type': 'text/csv' },
+    query: { path: permit.body.path },
+    bodyBuffer: Buffer.from('a,b\n1,2\n'),
+    env: ENV,
+  })
+  check('a PUT to the handed-out URL completes the upload',
+    done.status === 200 && done.body.ok === true, JSON.stringify(done.body))
+  check('forwarding to Storage with the service-role key',
+    calls.at(-1)?.init?.headers?.authorization === `Bearer ${ENV.SUPABASE_SERVICE_ROLE_KEY}`,
+    calls.at(-1)?.init?.headers?.authorization)
+
+  /* The signed branch must not regress: it points at Storage, not at us. */
+  const signedFetchImpl = async (url) =>
+    url.includes('/upload/sign/')
+      ? new Response(JSON.stringify({ url: 'https://project.supabase.co/storage/v1/upload/sign/x', token: 't' }), { status: 200 })
+      : new Response('{}', { status: 200 })
+  const signedHandler = createAssetUploadHandler({ fetchImpl: signedFetchImpl })
+  const big = await signedHandler({
+    method: 'POST',
+    headers: {},
+    bodyText: JSON.stringify(clip),
+    env: ENV,
+  })
+  check('the signed branch still points at Storage, which needs no route',
+    /^https:\/\//.test(big.body.uploadUrl), big.body.uploadUrl)
+
+  /*
+   * The whole regression in one line: for every folder that can take the proxy
+   * route, the URL handed out must be routable. One unroutable path broke every
+   * upload in production while passing every local test.
+   */
+  const unroutable = []
+  for (const [folder, probe] of Object.entries({
+    logo: png, student: png, experiment: png,
+    experimentFile: csv, datasetFile: csv, partDataset: csv,
+  })) {
+    const r = await ask(createAssetUploadHandler({ fetchImpl }), { ...probe, folder })
+    if (r.body?.uploadUrl && !routable.has(new URL(r.body.uploadUrl, 'https://x.invalid').pathname)) {
+      unroutable.push(`${folder} -> ${r.body.uploadUrl}`)
+    }
+  }
+  check('no folder hands out an unroutable URL', unroutable.length === 0, unroutable.join(' | '))
+}
+
 console.log('\n==========================================================')
 console.log(`${pass} passed, ${fail} failed`)
 if (fail) {
