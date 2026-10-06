@@ -322,6 +322,15 @@ export function stubContent(page, { document = fixtureDocument() } = {}) {
    * go through /api/content. `verify-write-protection.mjs` asserts this stays empty.
    */
   const directWrites = []
+  /**
+   * Storage writes the browser attempted itself.
+   *
+   * Recorded and refused rather than treated as an escape, so a suite can ask
+   * "did the app write to the bucket?" and get a clean answer.
+   */
+  const storageWrites = []
+  /** The Supabase project this stub pretends to be, for building stored URLs. */
+  const projectBase = 'https://fixture.invalid'
   /** The apikey the app sent on its own read. See the GET branch below. */
   let observedReadKey = null
   /** The Supabase project the app actually read from, from that same request. */
@@ -360,6 +369,66 @@ export function stubContent(page, { document = fixtureDocument() } = {}) {
      * SUPABASE_SERVICE_ROLE_KEY the machine happens to hold. The server-side guard
      * is what makes a mistake non-destructive rather than a near miss.
      */
+    /*
+     * A direct write to Storage from the browser, recorded and refused.
+     *
+     * The app must never do this: `lab-assets` is closed to anonymous writes by
+     * Storage RLS, and a browser that could write would mean the bucket was open.
+     * Anything that lands here is either a bug or an attempt, and is treated as an
+     * escape so it cannot be mistaken for a passing test.
+     */
+    context.route('https://*.supabase.co/storage/v1/object/**', (route) => {
+      const request = route.request()
+      if (request.method() !== 'GET') {
+        /*
+         * Recorded as a DIRECT STORAGE WRITE, not as an escape.
+         *
+         * The distinction matters: a suite may legitimately ask this question of the
+         * harness itself, and the answer must be the refusal the bucket's RLS would
+         * give. Putting it in the escape list would conflate "a suite tested that the
+         * bucket is closed" with "a suite wrote to the live bucket".
+         */
+        storageWrites.push({
+          method: request.method(),
+          url: request.url().replace(/\?.*$/, ''),
+          bucket: (request.url().split('/object/')[1] || '').split('/')[0],
+        })
+        return route.fulfill({
+          status: 400,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            message: 'A browser must not write to Storage directly. Row-level policy denied it.',
+          }),
+        })
+      }
+      return route.fallback()
+    })
+
+    /*
+     * A URL PREDICATE, not a glob.
+     *
+     * `**\/api/upload**` does not match `/api/upload/blob?...` - a trailing `**`
+     * that does not follow a `/` does not match a slash, so the proxy-body request
+     * would slip through this guard and hit the real dev server. A predicate says
+     * exactly what is meant and cannot be surprised by a path segment.
+     */
+    context.route((url) => url.pathname === '/api/upload' || url.pathname.startsWith('/api/upload/'),
+      (route) => {
+      if (['POST', 'PUT', 'DELETE'].includes(route.request().method())) {
+        const request = route.request()
+        escapes.push(`${request.method()} ${request.url()}`)
+        return route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            error: 'escaped',
+            message: 'The upload endpoint was reached by a suite that did not stub it.',
+          }),
+        })
+      }
+      return route.fallback()
+    })
+
     context.route('**/api/content', (route) => {
       if (route.request().method() === 'POST') {
         const request = route.request()
@@ -497,9 +566,114 @@ export function stubContent(page, { document = fixtureDocument() } = {}) {
     return current
   }
 
+  /*
+   * The upload endpoint, stubbed at the network layer.
+   *
+   * It mirrors the real server's contract closely enough that the client code under
+   * test is exercised for real: a small file is told to use the proxy route and its
+   * bytes go back through the endpoint, which is what the browser does in production.
+   *
+   * The Storage call itself is not made - the endpoint's own decision-making is
+   * proven separately in verify-asset-upload.mjs, which runs the real handler.
+   */
+  const uploads = []
+
+  page.route((url) => url.pathname === '/api/upload' || url.pathname.startsWith('/api/upload/'),
+    async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    const method = request.method()
+
+    if (method === 'DELETE') {
+      const path = url.searchParams.get('path') || ''
+      if (!path.startsWith('experiments/') && !path.startsWith('students/') && !path.startsWith('site/')) {
+        return route.fulfill({
+          status: 400,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: 'path_not_allowed', message: 'Not a managed path.' }),
+        })
+      }
+      uploads.push({ method: 'DELETE', path })
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ok: true, removed: path }),
+      })
+    }
+
+    if (method === 'PUT') {
+      const path = url.searchParams.get('path') || ''
+      const bytes = (request.postDataBuffer() || Buffer.alloc(0)).length
+      uploads.push({ method: 'PUT', path, bytes })
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          ok: true,
+          path,
+          url: `${projectBase}/storage/v1/object/public/lab-assets/${path}`,
+          bytes,
+        }),
+      })
+    }
+
+    if (method === 'POST') {
+      let spec = null
+      try {
+        spec = JSON.parse(request.postData() || 'null')
+      } catch {
+        spec = null
+      }
+      if (!spec?.folder || !spec?.name) {
+        return route.fulfill({
+          status: 400,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: 'invalid_request', message: 'Describe the file.' }),
+        })
+      }
+
+      const prefix = {
+        logo: 'site', student: 'students', experiment: 'experiments',
+        experimentFile: 'experiments/files', datasetFile: 'experiments/datasets',
+        partVideo: 'experiments/part-videos', partDataset: 'experiments/part-datasets',
+      }[spec.folder]
+      if (!prefix) {
+        return route.fulfill({
+          status: 400,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: 'unknown_folder', message: 'Not allowed here.' }),
+        })
+      }
+
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+      const unique = Math.random().toString(36).slice(2, 8)
+      const path = `${prefix}/${stamp}-${unique}-${spec.name.replace(/[^a-z0-9._-]+/gi, '-')}`
+
+      uploads.push({ method: 'POST', folder: spec.folder, path, size: spec.size })
+
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          mode: 'proxy',
+          uploadUrl: `/api/upload/blob?path=${encodeURIComponent(path)}`,
+          path,
+          url: `${projectBase}/storage/v1/object/public/lab-assets/${path}`,
+          name: spec.name,
+          size: spec.size,
+        }),
+      })
+    }
+
+    return route.fallback()
+  })
+
   return {
     writes: () => writes,
     writeCount: () => writes.length,
+    /** Every upload the app asked the server to perform. */
+    uploads: () => [...uploads],
+    uploadCount: () => uploads.length,
     /**
      * Writes the browser attempted straight at the database with the publishable key.
      *
@@ -508,6 +682,8 @@ export function stubContent(page, { document = fixtureDocument() } = {}) {
      * refuse in production anyway.
      */
     directWrites: () => [...directWrites],
+    /** Storage writes the browser attempted with its own credential. */
+    directStorageWrites: () => [...storageWrites],
     /**
      * The publishable key the app used for its read, taken from the request it made.
      *

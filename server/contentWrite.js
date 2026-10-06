@@ -1,3 +1,5 @@
+import { looksPrivileged } from './assetUpload.js'
+
 /**
  * The canonical write path.
  *
@@ -37,6 +39,16 @@
 /** The single row this app writes, and the table it lives in. */
 const CONTENT_TABLE = 'site_content'
 const CONTENT_ROW_ID = 'main'
+
+/**
+ * Whether a key looks like a Supabase service-role / secret key.
+ *
+ * Exported from assetUpload.js and re-used here so both endpoints diagnose a
+ * misconfigured deployment the same way. See that module for why this matters: a
+ * publishable key applied to a write is subject to Row Level Security, so the
+ * failure arrives as "new row violates row-level security policy", which says
+ * nothing about the cause.
+ */
 
 /** A document larger than this is a mistake or an attack, not an edit. */
 const MAX_BODY_BYTES = 2 * 1024 * 1024
@@ -125,6 +137,29 @@ export function createContentWriteHandler({
           message:
             'This deployment cannot store content yet: the server is missing its Supabase ' +
             'URL or service-role key. Both are set in the Vercel project environment.',
+        },
+      }
+    }
+
+    /*
+     * Refuse a publishable key before attempting anything.
+     *
+     * This is the single most likely deployment mistake, and left alone it produces
+     * the least useful error there is: the write is subject to Row Level Security,
+     * so Postgres answers "new row violates row-level security policy" - which reads
+     * like a policy problem and is actually a credential problem. Catching it here
+     * turns an afternoon into one line of configuration.
+     */
+    if (!looksPrivileged(serviceKey)) {
+      return {
+        status: 503,
+        body: {
+          error: 'key_not_privileged',
+          message:
+            'The server\'s SUPABASE_SERVICE_ROLE_KEY is set to a PUBLISHABLE key. A ' +
+            'publishable key is still subject to Row Level Security, so every write is ' +
+            'refused. Use the service_role / secret key from Supabase -> Project ' +
+            'Settings -> API, and keep the publishable key only in VITE_SUPABASE_ANON_KEY.',
         },
       }
     }
@@ -285,14 +320,30 @@ export function createContentWriteHandler({
     }
 
     if (attempt.status >= 400) {
+      /*
+       * 42501 from a request this function made means the credential it sent is not
+       * the privileged one - the same class of problem as above, reaching us from a
+       * key whose shape was not obvious. Say that rather than passing Postgres'
+       * wording through, which points at a policy that has not been changed.
+       */
+      const rls = /42501|row-level security/i.test(attempt.text)
       return {
-        status: 502,
-        body: {
-          error: 'write_failed',
-          // The upstream text is Supabase's own, about our own row. It carries no
-          // credential: the key travels in a header and is never echoed.
-          message: `Supabase refused to store the change: ${attempt.text.slice(0, 300)}`,
-        },
+        status: rls ? 503 : 502,
+        body: rls
+          ? {
+              error: 'key_not_privileged',
+              message:
+                'Supabase refused the write under Row Level Security, which means the ' +
+                'server is not using a privileged key. Check that ' +
+                'SUPABASE_SERVICE_ROLE_KEY holds the service_role / secret key, not the ' +
+                'publishable key.',
+            }
+          : {
+              error: 'write_failed',
+              // The upstream text is Supabase's own, about our own row. It carries no
+              // credential: the key travels in a header and is never echoed.
+              message: `Supabase refused to store the change: ${attempt.text.slice(0, 300)}`,
+            },
       }
     }
 

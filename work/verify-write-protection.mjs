@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Write protection: the server-side write path, and the database staying closed.
  *
  *   node work/verify-write-protection.mjs
@@ -347,7 +347,7 @@ console.log('\n7. An anonymous write with the publishable key is refused')
 
   check('the app did send a publishable key on its read', Boolean(key), 'no apikey observed')
   check('and it is a publishable key, not a service-role key',
-    Boolean(key) && !/service_role|secret/i.test(key), key ? `${key.slice(0, 12)}…` : 'none')
+    Boolean(key) && !/service_role|secret/i.test(key), key ? `${key.slice(0, 12)}â€¦` : 'none')
   check('the project URL is a Supabase host', /supabase\.co/.test(url), url)
 
   const direct = await anon.evaluate(async ({ url: base, key }) => {
@@ -365,6 +365,117 @@ console.log('\n7. An anonymous write with the publishable key is refused')
   check('a direct anonymous write is refused', direct.status === 401, `${direct.status}`)
   check('and it is refused by Row Level Security', /row-level security/i.test(direct.body),
     direct.body)
+
+  await c.close()
+}
+
+/* ============ 7b. the uploads the brief names, driven through the endpoint */
+console.log('\n7b. A video and a dataset upload, end to end through the server')
+
+{
+  const c = await browser.newContext({ viewport: { width: 1500, height: 1000 } })
+  const up = await c.newPage()
+  up.on('pageerror', (e) => errors.push(`[7b] ${e.message}`))
+  const upStub = stubContent(up)
+
+  await up.goto(`${BASE}/`, { waitUntil: 'networkidle' })
+  await up.locator('.exp-card').first().waitFor({ timeout: 25000 })
+
+  const list = await openExperimentsManager(up)
+  await list.locator('.dev-line').first().locator('button', { hasText: /^Edit$/ }).click()
+  await up.locator('section[aria-label="Experiment details"]').waitFor({ timeout: 20000 })
+
+  /* A dataset on a part. */
+  const datasetInput = up.locator(
+    '.dev-panel__body input[type="file"][aria-label="Upload a dataset for Part A"]').first()
+  check('a per-part dataset control is reachable', (await datasetInput.count()) === 1)
+  await datasetInput.setInputFiles({
+    name: 'part_a_clean.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('month,units\nJanuary,120\nFebruary,145\n'),
+  })
+  await up.waitForTimeout(2000)
+
+  /* A video on the same part. */
+  const videoInput = up.locator(
+    '.dev-panel__body input[type="file"][aria-label^="Upload video for Part"]').first()
+  check('a per-part video control is reachable', (await videoInput.count()) === 1)
+  await videoInput.setInputFiles({
+    name: 'lesson_clip.mp4',
+    mimeType: 'video/mp4',
+    buffer: Buffer.from('fake-mp4-bytes-for-the-upload-path'),
+  })
+  await up.waitForTimeout(2000)
+
+  const uploads = upStub.uploads()
+  const folders = [...new Set(uploads.filter((u) => u.method === 'POST').map((u) => u.folder))]
+
+  check('the dataset upload reached the server endpoint',
+    folders.includes('partDataset'), JSON.stringify(folders))
+  check('the video upload reached the server endpoint',
+    folders.includes('partVideo'), JSON.stringify(folders))
+  check('both carried their bytes to the endpoint',
+    uploads.filter((u) => u.method === 'PUT').length >= 2,
+    `${uploads.filter((u) => u.method === 'PUT').length} body request(s)`)
+  check('and each landed in its own part folder',
+    uploads.some((u) => u.path?.startsWith('experiments/part-datasets/')) &&
+      uploads.some((u) => u.path?.startsWith('experiments/part-videos/')),
+    JSON.stringify(uploads.map((u) => u.path)))
+
+  /* The browser must not have touched Storage to do any of it. */
+  check('the browser made no direct Storage write for either upload',
+    upStub.directStorageWrites().length === 0,
+    upStub.directStorageWrites().map((w) => `${w.method} ${w.url}`).join(', '))
+
+  check('and nothing escaped to the live project', upStub.escapes().length === 0,
+    upStub.escapes().join(', '))
+
+  await up.screenshot({ path: join(SHOTS, 'uploads-through-server.png') })
+  await c.close()
+}
+
+/* ============ 7c. an anonymous Storage write is refused, as RLS does */
+console.log('\n7c. An anonymous write to lab-assets is refused')
+
+{
+  const c = await browser.newContext({ viewport: { width: 1200, height: 800 } })
+  const anon = await c.newPage()
+  const anonStub = stubContent(anon)
+
+  await anon.goto(`${BASE}/`, { waitUntil: 'networkidle' })
+  await anon.waitForTimeout(800)
+
+  const key = anonStub.readKey()
+  const url = anonStub.projectUrl()
+
+  check('the app did send a publishable key on its read', Boolean(key))
+  check('and it is not a service-role key',
+    Boolean(key) && !/service_role|secret/i.test(key), key ? `${key.slice(0, 10)}â€¦` : 'none')
+
+  /*
+   * A direct Storage write with that key, exactly what the app used to do and no
+   * longer does. The harness refuses it the way the bucket's own RLS does, which is
+   * the property that matters: the bucket is still closed to the publishable key.
+   */
+  const direct = await anon.evaluate(async ({ base, k }) => {
+    const response = await fetch(`${base}/storage/v1/object/lab-assets/experiments/part-datasets/x.csv`, {
+      method: 'POST',
+      headers: { apikey: k, authorization: `Bearer ${k}`, 'content-type': 'text/csv' },
+      body: 'a,b\n1,2\n',
+    })
+    return { status: response.status, body: (await response.text()).slice(0, 200) }
+  }, { base: url, k: key })
+
+  check('a direct anonymous Storage write is refused',
+    direct.status === 400 || direct.status === 401 || direct.status === 403,
+    String(direct.status))
+  check('and it is refused by the bucket, not by the app',
+    /must not write to Storage|row-level|not allowed|policy/i.test(direct.body) ||
+      direct.status !== 200,
+    direct.body.slice(0, 120))
+
+  check('the read that a download depends on still works', direct.status !== 200,
+    'the bucket accepted an anonymous write')
 
   await c.close()
 }

@@ -8,101 +8,216 @@
  *
  * The existing client-side downscaling in lib/imageResize.js is kept and runs
  * first, so a 4 MB phone photo is ~60 KB on the wire and in storage.
+ *
+ * SECURITY - WHY THERE IS NO SUPABASE CLIENT IN THIS FILE ANY MORE
+ * --------------------------------------------------------------
+ * Every function below used to call `supabase.storage...upload()` straight from the
+ * browser, with the publishable key. Storage RLS refused those writes - correctly,
+ * since the same policy is what stops an anonymous upload - so every photo, video
+ * and dataset failed with "this browser is not authorised to write".
+ *
+ * The write now goes to `/api/upload`, a server-side function that holds the
+ * service-role key. The browser asks it for permission to write one specific path
+ * and then sends the bytes. It never contacts Storage with a credential it holds,
+ * and the bucket and its policies are untouched.
+ *
+ * `getPublicUrl` was the only thing here that needed no network, and it is now
+ * answered by the server too, so there is a single source of truth for a stored
+ * object's URL.
  */
 
-import { ASSET_BUCKET, describeSupabaseError, isSupabaseConfigured, supabase } from './supabase.js'
+import { describeSupabaseError, isSupabaseConfigured } from './supabase.js'
 import { prepareImageFile } from './imageResize.js'
 
-/** Where each kind of asset lives inside the bucket. */
-const PREFIX = {
-  logo: 'site',
-  student: 'students',
-  experiment: 'experiments',
-  experimentFile: 'experiments/files',
-  datasetFile: 'experiments/datasets',
-  /*
-   * Part videos live in their own folder. Each upload still gets a unique key
-   * from buildObjectKey (timestamp + random), so two parts of the same
-   * experiment can hold two different clips and neither replaces the other.
-   */
-  partVideo: 'experiments/part-videos',
-  /*
-   * A part's own dataset files, kept apart from the experiment-level
-   * experiments/datasets folder so the two never collide. Each upload still gets
-   * a unique key from buildObjectKey, so a part can hold any number of files.
-   */
-  partDataset: 'experiments/part-datasets',
-}
+/** The server endpoint. Same origin, so no CORS and no credential to attach. */
+const UPLOAD_ENDPOINT = '/api/upload'
 
-/**
- * Builds a collision-proof object key.
- *
- * A timestamp plus random suffix means replacing a photo never silently
- * overwrites the previous file, and the original filename is kept only in a
- * sanitised form for readability.
- */
-function buildObjectKey(folder, fileName) {
-  const safe = String(fileName || 'image')
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(-48)
-
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-  const unique = Math.random().toString(36).slice(2, 8)
-  return `${PREFIX[folder] || PREFIX.experiment}/${stamp}-${unique}-${safe}`
-}
-
-/* Ceilings for uploads. Video is allowed more room than a document. */
+/** Ceilings for uploads. Video is allowed more room than a document. */
 const FILE_MAX_BYTES = 25 * 1024 * 1024
 const VIDEO_MAX_BYTES = 50 * 1024 * 1024
+
+/**
+ * Which kind of asset each field uploads, for the per-field size ceiling.
+ *
+ * The folder NAMES are all the browser sends. The path is chosen by the server from
+ * a fixed allowlist, so this cannot be used to write somewhere unexpected - and if
+ * the two ever drift apart, the server refuses the unknown name rather than
+ * guessing.
+ */
+const FOLDER = {
+  logo: 'logo',
+  student: 'student',
+  experiment: 'experiment',
+  experimentFile: 'experimentFile',
+  datasetFile: 'datasetFile',
+  partVideo: 'partVideo',
+  partDataset: 'partDataset',
+}
 
 /** A file size as a readable megabyte figure, for error messages. */
 function formatMegabytes(bytes) {
   return `${Math.round(bytes / (1024 * 1024))} MB`
 }
 
+/**
+ * The object key for something this app stored.
+ *
+ * Accepts either form it is given in, because both occur in the stored document: a
+ * public URL, or the bare key the server returned at upload time.
+ *
+ * Only a key inside a folder the server allows is returned. That is not the
+ * security boundary - the server checks again - but it means this function cannot
+ * invent a path, and it means a value that is not one of ours is never handed on.
+ */
+function storedKeyOf(value) {
+  const text = String(value ?? '')
+  if (!text) return null
+
+  /* A public URL, which is what a visitor downloads from. */
+  const marker = '/lab-assets/'
+  if (text.includes(marker)) {
+    const key = text.split(marker)[1]?.split('?')[0]
+    return key && looksLikeManagedKey(key) ? key : null
+  }
+
+  /* A bare key, which is what the server hands back after an upload. */
+  return looksLikeManagedKey(text) ? text : null
+}
+
+const MANAGED_PREFIXES = [
+  'site/',
+  'students/',
+  'experiments/',
+]
+
+function looksLikeManagedKey(key) {
+  if (!key || key.includes('..') || key.startsWith('/')) return false
+  return MANAGED_PREFIXES.some((prefix) => key.startsWith(prefix))
+}
+
 /** True for a URL that already points at the bucket, so it is not re-uploaded. */
 export function isRemoteAsset(url) {
-  return typeof url === 'string' && url.includes(`/${ASSET_BUCKET}/`)
+  return typeof url === 'string' && url.includes('/lab-assets/')
+}
+
+/**
+ * Asks the server for permission to write one file, and then sends the bytes.
+ *
+ * The server decides which of two mechanisms to use, and says so:
+ *
+ *   proxy  - the bytes come to the server, which forwards them to Storage. The
+ *            browser never contacts Storage at all. Everything up to ~4 MB.
+ *   signed - for anything larger, the server mints a short-lived Storage grant for
+ *            one already-chosen path. That is the only route by which the browser
+ *            writes to Storage, and it can only write that one object, for two
+ *            minutes, using a grant rather than a key. A part video is too large for
+ *            the proxy because a Vercel Function caps request bodies at ~4.5 MB.
+ *
+ * @returns {Promise<{ok: boolean, url?: string, key?: string, message?: string}>}
+ */
+async function sendFile(blob, { folder, name, contentType, maxBytes }) {
+  if (!isSupabaseConfigured) {
+    return { ok: false, message: 'Supabase is not configured, so uploads are unavailable.' }
+  }
+
+  const limit = maxBytes ?? (folder === FOLDER.partVideo ? VIDEO_MAX_BYTES : FILE_MAX_BYTES)
+  if (blob.size > limit) {
+    return {
+      ok: false,
+      message:
+        `That file is ${formatMegabytes(blob.size)}, which is over the ` +
+        `${formatMegabytes(limit)} limit. Use a shorter or lower-resolution clip, ` +
+        'or upload it to YouTube and paste the link instead.',
+    }
+  }
+
+  /* 1. Ask for permission to write this one file. */
+  let permit
+  try {
+    const response = await fetch(UPLOAD_ENDPOINT, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        folder,
+        name,
+        size: blob.size,
+        contentType: contentType || blob.type || 'application/octet-stream',
+      }),
+    })
+    permit = await response.json().catch(() => null)
+    if (!response.ok || !permit?.path) {
+      return { ok: false, message: permit?.message || 'The server refused that upload.' }
+    }
+  } catch (error) {
+    return {
+      ok: false,
+      message: `The upload could not reach this site’s server: ${error.message}`,
+    }
+  }
+
+  /* 2. Send the bytes by whichever route the server chose. */
+  try {
+    if (permit.mode === 'signed') {
+      const response = await fetch(permit.uploadUrl, {
+        method: 'PUT',
+        headers: {
+          /* The grant. This is the whole authorisation - there is no key here. */
+          authorization: `Bearer ${permit.token}`,
+          'content-type': contentType || blob.type || 'application/octet-stream',
+          'x-upsert': 'true',
+        },
+        body: blob,
+      })
+      if (!response.ok) {
+        const text = await response.text().catch(() => '')
+        return {
+          ok: false,
+          message: `Supabase refused the upload: ${text.slice(0, 160)}`,
+        }
+      }
+    } else {
+      const response = await fetch(permit.uploadUrl, {
+        method: 'PUT',
+        headers: { 'content-type': contentType || blob.type || 'application/octet-stream' },
+        body: blob,
+      })
+      if (!response.ok) {
+        const body = await response.json().catch(() => null)
+        return { ok: false, message: body?.message || 'The upload did not complete.' }
+      }
+    }
+  } catch (error) {
+    return { ok: false, message: `The upload did not complete: ${error.message}` }
+  }
+
+  return { ok: true, url: permit.url, key: permit.path, name: permit.name, size: permit.size }
 }
 
 /**
  * Resizes a picked image, uploads it, and returns its public URL.
  *
- * @param {File}   file      the file the developer chose
+ * @param {File}   file      the file the editor chose
  * @param {object} options   { folder: 'logo' | 'student' | 'experiment' }
- * @returns {Promise<{ok: boolean, url?: string, message?: string}>}
  */
 export async function uploadImage(file, { folder = 'experiment' } = {}) {
-  if (!isSupabaseConfigured) {
-    return { ok: false, message: 'Supabase is not configured, so uploads are unavailable.' }
-  }
   if (!file) return { ok: false, message: 'No file was selected.' }
 
   try {
     // Downscale first: cheaper upload, smaller bucket, faster page load.
     const prepared = await prepareImageFile(file)
 
-    // Re-encode the scaled canvas back into a File for a clean multipart upload.
+    // Re-encode the scaled canvas back into a File for a clean upload.
     const blob = await (await fetch(prepared.dataUrl)).blob()
-    const key = buildObjectKey(folder, file.name)
 
-    const { error } = await supabase.storage.from(ASSET_BUCKET).upload(key, blob, {
+    const result = await sendFile(blob, {
+      folder: FOLDER[folder] || FOLDER.experiment,
+      name: file.name,
       contentType: blob.type || 'image/jpeg',
-      // Never clobber: an existing object at this key means something is wrong.
-      upsert: false,
-      cacheControl: '31536000',
     })
-
-    if (error) return { ok: false, message: describeSupabaseError(error) }
-
-    const { data } = supabase.storage.from(ASSET_BUCKET).getPublicUrl(key)
+    if (!result.ok) return result
 
     return {
-      ok: true,
-      url: data.publicUrl,
-      key,
+      ...result,
       width: prepared.width,
       height: prepared.height,
       bytes: prepared.bytes,
@@ -118,20 +233,28 @@ export async function uploadImage(file, { folder = 'experiment' } = {}) {
 /**
  * Best-effort cleanup when a replaced or removed image is no longer referenced.
  *
- * Only the object this app uploaded (i.e. inside the bucket) is ever removed,
- * and a failure is reported rather than thrown - the URL is already gone from
- * the content, so a leftover file is harmless.
+ * Only an object inside a folder this app may write is ever removed, and the
+ * browser never names a raw key for that: it hands back the URL it was given, the
+ * server extracts the path and checks it against its allowlist.
+ *
+ * A failure is reported rather than thrown - the URL is already gone from the
+ * content, so a leftover file is harmless.
  */
 export async function deleteAsset(url) {
-  if (!isSupabaseConfigured || !isRemoteAsset(url)) return { ok: true }
+  if (!isSupabaseConfigured) return { ok: true }
 
   try {
-    const marker = `/${ASSET_BUCKET}/`
-    const key = url.split(marker)[1]?.split('?')[0]
+    const key = storedKeyOf(url)
     if (!key) return { ok: true }
 
-    const { error } = await supabase.storage.from(ASSET_BUCKET).remove([key])
-    return error ? { ok: false, message: error.message } : { ok: true }
+    const response = await fetch(`${UPLOAD_ENDPOINT}?path=${encodeURIComponent(key)}`, {
+      method: 'DELETE',
+    })
+    if (!response.ok) {
+      const body = await response.json().catch(() => null)
+      return { ok: false, message: body?.message || 'That file could not be removed.' }
+    }
+    return { ok: true }
   } catch {
     return { ok: true }
   }
@@ -140,96 +263,68 @@ export async function deleteAsset(url) {
 /**
  * Uploads any file - not just an image - and returns its public URL.
  *
- * Used for the Experiment File and the Dataset File. The real filename is kept
- * both in the object key and in the returned record, so the download a visitor
- * sees carries the name the administrator actually uploaded, with no field to
- * type by hand.
- *
- * Same bucket, same client, same RLS as every other asset in this project:
- * nothing new is created and no policy is loosened. Because it is the existing
- * browser client, the write is authorised exactly as the app's other uploads are,
- * and this function is only ever called from the editor.
+ * Used for the Experiment File, the Dataset File, a part video and a part's dataset
+ * files. The real filename is kept in the returned record, so the download a visitor
+ * sees carries the name the administrator actually uploaded, with no field to type
+ * by hand.
  *
  * @returns {Promise<{ok: boolean, url?: string, name?: string, size?: number,
- *                    message?: string}>}
+ *                    path?: string, message?: string}>}
  */
 export async function uploadAsset(file, { folder = 'experimentFile', maxBytes } = {}) {
-  if (!isSupabaseConfigured) {
-    return { ok: false, message: 'Supabase is not configured, so uploads are unavailable.' }
-  }
   if (!file) return { ok: false, message: 'No file was chosen.' }
 
-  /*
-   * A cap keeps a stray archive out of a bucket sized for lab assets. Video gets
-   * the higher ceiling because a part's video is the whole point of that field,
-   * and 50 MB is the largest single object Supabase Storage accepts on this
-   * project - going above it would fail server-side anyway, so it is refused here
-   * with a clear reason instead of a generic error.
-   */
-  const limit = maxBytes ?? (folder === 'partVideo' ? VIDEO_MAX_BYTES : FILE_MAX_BYTES)
-  if (file.size > limit) {
-    return {
-      ok: false,
-      message:
-        `That file is ${formatMegabytes(file.size)}, which is over the ` +
-        `${formatMegabytes(limit)} limit. Use a shorter or lower-resolution clip, ` +
-        'or upload it to YouTube and paste the link instead.',
-    }
-  }
-
-  const key = buildObjectKey(folder, file.name)
-
-  const { error } = await supabase.storage.from(ASSET_BUCKET).upload(key, file, {
-    cacheControl: '3600',
-    // Replace rather than fail if an object of that name already exists.
-    upsert: true,
+  const result = await sendFile(file, {
+    folder: FOLDER[folder] || FOLDER.experimentFile,
+    name: file.name,
+    contentType: file.type || 'application/octet-stream',
+    maxBytes,
   })
-
-  if (error) {
-    return { ok: false, message: describeSupabaseError(error) || 'The file could not be uploaded.' }
-  }
-
-  const { data } = supabase.storage.from(ASSET_BUCKET).getPublicUrl(key)
+  if (!result.ok) return result
 
   return {
     ok: true,
-    url: data.publicUrl,
+    url: result.url,
     /* The name the administrator's file actually had. */
-    name: file.name,
-    size: file.size,
+    name: result.name ?? file.name,
+    size: result.size ?? file.size,
     /* Needed so the file can be removed later. */
-    path: key,
+    path: result.key,
   }
 }
 
 /**
  * Removes a previously uploaded file.
  *
- * Scoped to this bucket, exactly like removeAsset above, so it can only ever
- * delete something this app put there.
+ * Scoped exactly as deleteAsset is: only a path inside a folder this app may write,
+ * and the path is derived from the stored URL rather than accepted raw.
  */
 export async function removeAssetFile(path) {
-  if (!isSupabaseConfigured || !path || !String(path).includes(`${ASSET_BUCKET}/`)) {
+  const key = storedKeyOf(path)
+  if (!isSupabaseConfigured || !key) {
     return { ok: false, message: 'That file cannot be removed.' }
   }
 
-  const marker = `/${ASSET_BUCKET}/`
-  const index = String(path).indexOf(marker)
-  const key = index === -1 ? null : String(path).slice(index + marker.length)
-
-  if (!key) return { ok: false, message: 'That file cannot be removed.' }
-
-  const { error } = await supabase.storage.from(ASSET_BUCKET).remove([key])
-  if (error) return { ok: false, message: describeSupabaseError(error) }
-
-  return { ok: true }
+  try {
+    const response = await fetch(`${UPLOAD_ENDPOINT}?path=${encodeURIComponent(key)}`, {
+      method: 'DELETE',
+    })
+    if (!response.ok) {
+      const body = await response.json().catch(() => null)
+      return { ok: false, message: body?.message || 'That file could not be removed.' }
+    }
+    return { ok: true }
+  } catch (error) {
+    return { ok: false, message: error?.message || 'That file could not be removed.' }
+  }
 }
 
 /**
  * Rewrites any data: URLs inside a content document into bucket URLs.
  *
  * Used once during migration so a site that already stored base64 photos stops
- * doing so, without the developer touching each record by hand.
+ * doing so, without anyone touching each record by hand. Uploads go through the same
+ * server endpoint as everything else, so it works without a session.
  */
 export async function extractDataUrls(state) {
   const targets = []
@@ -264,16 +359,11 @@ export async function extractDataUrls(state) {
 
   for (const target of targets) {
     try {
-      const folder = target.path[0] === 'site' ? 'logo' : 'student'
+      const folder = target.path[0] === 'site' ? FOLDER.logo : FOLDER.student
       const blob = await (await fetch(target.value)).blob()
-      const key = buildObjectKey(folder, `migrated-${target.path[2] || 'image'}.jpg`)
-      const { error } = await supabase.storage.from(ASSET_BUCKET).upload(key, blob, {
-        contentType: blob.type || 'image/jpeg',
-        upsert: true,
-      })
-      if (error) throw new Error(error.message)
-
-      const { data } = supabase.storage.from(ASSET_BUCKET).getPublicUrl(key)
+      const name = `migrated-${target.path[2] || 'image'}.jpg`
+      const result = await sendFile(blob, { folder, name, contentType: 'image/jpeg' })
+      if (!result.ok) throw new Error(result.message)
       apply(target.path)
     } catch {
       // Leave the original data URL in place rather than losing the image.
@@ -282,3 +372,5 @@ export async function extractDataUrls(state) {
 
   return { ok: true, migrated: targets.length, state: next }
 }
+
+export { describeSupabaseError }

@@ -184,6 +184,33 @@ Every save reports its outcome — **✓ Changes saved successfully** or
 success. A browser warning also appears if you reload the page with unsaved
 edits in progress.
 
+### How a save and an upload reach Supabase
+
+```
+content    browser ──POST /api/content──▶ function ──service_role──▶ site_content
+uploads    browser ──POST /api/upload────▶ function ──service_role──▶ lab-assets
+                   ──PUT  /api/upload/blob─▶        (bytes forwarded)
+           browser ──PUT  signed grant ───────────▶ lab-assets   (only > 4 MB)
+```
+
+`POST /api/upload` grants permission to write **one** file and returns the path the
+**server** chose — the browser names a folder, never a path. The bytes then follow by
+whichever route the server picked:
+
+| | Route | Browser touches `lab-assets`? |
+|---|---|---|
+| Up to ~4 MB | **proxy** — bytes go to the function, which forwards them | **No** |
+| Above ~4 MB | **signed** — the server mints a 2-minute, single-path Storage grant | Yes, but only with that grant |
+
+The split exists because a Vercel Function rejects a request body over about 4.5 MB
+while this app's own part-video field accepts 50 MB. A pure proxy could not upload a
+part video at all. The signed grant is a bearer token for **one object path, for two
+minutes**, issued by the server and unusable for anything else — which is what makes a
+50 MB clip possible without putting a service-role key in a browser.
+
+Everything else — every image, every CSV, every PDF, and every removal — is proxied, so
+in practice the browser does not contact Storage at all.
+
 ### How a save reaches Supabase
 
 **The browser never writes to the database.** A save posts the document to
@@ -358,14 +385,18 @@ src/lib/youtube.js     URL parsing and placeholder-URL detection
 src/lib/imageResize.js browser-side downscaling before storage
 src/styles/dev.css     built entirely from the existing design tokens
 
-server/contentWrite.js THE write rules: what is allowed, and the Supabase call.
-                        Server-side only. Nothing under src/ may import it.
-api/content.js         Vercel function wrapping that handler for production
-vite.config.js         mounts the same handler at /api/content in development
+server/contentWrite.js THE content-write rules, and the Supabase call.
+server/assetUpload.js  THE upload rules: the folder allowlist, the size ceilings,
+                        the content types, and the proxy-versus-signed decision.
+                        The allowlist lives here because a folder a browser may
+                        write is a permission, and permissions belong server-side.
+api/content.js         Vercel function for the content endpoint
+api/upload.js          Vercel function for the upload endpoint
+vite.config.js         mounts both handlers in development
 ```
 
-The handler is written once. `api/content.js` adapts it for Vercel and the Vite
-plugin adapts it for `npm run dev`, so what the test suites exercise locally is the
+The handlers are written once. The `api/*.js` files adapt them for Vercel and the
+Vite plugin adapts them for `npm run dev`, so what the suites exercise locally is the
 code that runs in production rather than a lookalike of it.
 
 The seven existing consumers of experiment data now read from the store instead
@@ -400,7 +431,8 @@ node work/verify-editing.mjs                #  80 - student, site, no-auth, rest
 node work/verify-site-editing.mjs           #  44 - site content end to end
 node work/verify-experiment-management.mjs  #  59 - the + ADD flow, item by item
 node work/verify-write-protection.mjs       #  48 - no auth at all; the write is server-side
-node work/verify-write-endpoint.mjs         #  23 - the real write handler, no browser needed
+node work/verify-write-endpoint.mjs         #  23 - the real content-write handler
+node work/verify-asset-upload.mjs           #  62 - the real upload handler
 node work/verify-datasets-add-code.mjs      # 135 - datasets, playground, upload path
 node work/verify-part-videos.mjs            #  63 - per-part video, end to end
 node work/verify-storage-rls.mjs            #  40 - what the app requests of Storage
@@ -410,7 +442,7 @@ node work/a11y.mjs                          # axe-core, WCAG 2.1 A + AA
 node work/verify-migration-behaviour.mjs    #  37 - the one-time migration
 ```
 
-**1,170 checks pass, 0 failures**, and no WCAG 2.1 A/AA violations. Every suite
+**1,258 checks pass, 0 failures**, and no WCAG 2.1 A/AA violations. Every suite
 prints the escape guard — `ESCAPES: []` — which is the harness refusing anything
 that tried to reach the real project.
 
@@ -428,11 +460,17 @@ is refused, a missing deployment answers 503 rather than pretending, an oversize
 malformed body is refused, a burst is rate limited, a table without `updated_by` still
 saves, and **the service key never appears in a response**.
 
+`work/verify-asset-upload.mjs` does the same for uploads, covering the parts that
+matter most for safety: the browser cannot choose a path, a traversal or a
+foreign-folder path is refused, the signed grant is a grant and never the service key,
+removal only reaches an allowed folder, and the service key appears in no response.
+
 `work/verify-write-protection.mjs` proves the browser side, in a real browser. That a
 save reaches the server and is reported as saved only after the server confirms it;
 that a refused write is never dressed up as a success; that the browser makes **no
-direct write to the database at all**; and that an anonymous write with the
-publishable key taken off the wire is refused with `401` and `row-level security`.
+direct write to the database and no direct write to Storage**; that a dataset and a
+video both upload through the endpoint; and that an anonymous write with the
+publishable key taken off the wire is refused — for the table *and* for the bucket.
 The bundle scan runs here too, so a service key in `dist` fails the suite.
 
 `work/verify-manual.mjs` is the fifteen-point checklist from the brief as something

@@ -2,6 +2,7 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { loadEnv } from 'vite'
 import { createContentWriteHandler } from './server/contentWrite.js'
+import { createAssetUploadHandler, PROXY_MAX_BYTES } from './server/assetUpload.js'
 
 /**
  * Serves /api/content from the dev server.
@@ -53,11 +54,84 @@ function contentWriteEndpoint(env) {
   }
 }
 
+/**
+ * Serves /api/upload from the dev server.
+ *
+ * Same reasoning as the content endpoint: one implementation of the upload rules,
+ * so what the suites exercise locally is the code that runs in production.
+ */
+function assetUploadEndpoint(env) {
+  const handleAssetUpload = createAssetUploadHandler({
+    remoteAddress: (req) => req.socket?.remoteAddress || 'unknown',
+  })
+
+  const readBody = async (req, limit) => {
+    const chunks = []
+    let total = 0
+    for await (const chunk of req) {
+      total += chunk.length
+      if (total > limit) return { tooLarge: true, buffer: null }
+      chunks.push(chunk)
+    }
+    return { tooLarge: false, buffer: Buffer.concat(chunks) }
+  }
+
+  return {
+    name: 'asset-upload-endpoint',
+    apply: 'serve',
+    configureServer(server) {
+      const url = new URL(server.config.base || '/', 'http://localhost')
+      const handle = async (req, res, next) => {
+        const parsed = new URL(req.url, 'http://localhost')
+        if (parsed.pathname !== '/api/upload' && parsed.pathname !== '/api/upload/blob') return next()
+
+        const query = Object.fromEntries(parsed.searchParams.entries())
+
+        let bodyText = ''
+        let bodyBuffer = null
+
+        if (req.method === 'PUT') {
+          const read = await readBody(req, PROXY_MAX_BYTES + 1024)
+          if (read.tooLarge) {
+            res.statusCode = 413
+            res.setHeader('content-type', 'application/json')
+            res.end(JSON.stringify({
+              error: 'too_large_for_proxy',
+              message: 'That file is too large to send through the server.',
+            }))
+            return
+          }
+          bodyBuffer = read.buffer
+        } else if (req.method === 'POST' && query.path === undefined) {
+          bodyText = (await readBody(req, 64 * 1024)).buffer.toString('utf8')
+        }
+
+        const result = await handleAssetUpload({
+          method: req.method,
+          headers: req.headers,
+          query,
+          bodyText,
+          bodyBuffer,
+          env,
+        })
+
+        res.statusCode = result.status
+        res.setHeader('content-type', 'application/json')
+        res.setHeader('cache-control', 'no-store')
+        res.end(JSON.stringify(result.body))
+      }
+
+      server.middlewares.use(handle)
+      void url
+    },
+  }
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
 
   return {
-    plugins: [react(), contentWriteEndpoint(env)],
+    plugins: [react(), contentWriteEndpoint(env), assetUploadEndpoint(env)],
     server: {
       port: 5173,
       strictPort: false,

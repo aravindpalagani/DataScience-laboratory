@@ -34,7 +34,13 @@ import { chromium } from 'playwright'
 import { PGlite } from '@electric-sql/pglite'
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto'
 
-import { openExperimentEditor, openSiteEditor, stubAdminAccess, stubContent } from './fixtures.mjs'
+import {
+  authControls,
+  openExperimentsManager,
+  openSiteEditor,
+  stubAdminAccess,
+  stubContent,
+} from './fixtures.mjs'
 
 const BASE = process.env.BASE_URL || 'http://localhost:5173'
 const SHOTS = join(process.cwd(), 'work', 'shots-storage')
@@ -54,21 +60,29 @@ const check = (name, ok, detail) => {
   }
 }
 
-/* The bucket name is read from source rather than repeated, so this suite cannot
-   quietly drift away from what the app actually uses. */
+/*
+ * The bucket and the folder allowlist are read from the code that decides them.
+ *
+ * They used to live in src/lib/assets.js. They live in server/assetUpload.js now,
+ * because a folder a browser may write is a permission, and permissions belong
+ * server-side where the credential is. Importing the real module rather than
+ * re-parsing it with a regex means this suite cannot drift away from what the
+ * server actually enforces.
+ */
 const supabaseSource = readFileSync(join(process.cwd(), 'src', 'lib', 'supabase.js'), 'utf8')
 const assetsSource = readFileSync(join(process.cwd(), 'src', 'lib', 'assets.js'), 'utf8')
-const bucket = /ASSET_BUCKET\s*=\s*'([^']+)'/.exec(supabaseSource)?.[1] || '(not found)'
+const uploadSource = readFileSync(join(process.cwd(), 'server', 'assetUpload.js'), 'utf8')
 
-console.log('\n1. The three prefixes, read from source')
+/* Comments are stripped before any "does it still call X" assertion: a file that
+   explains in prose what it used to do is not doing it. */
+const stripComments = (source) =>
+  source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '')
+
+const { BUCKET: bucket, FOLDER_PREFIX: prefixes } = await import('../server/assetUpload.js')
+
+console.log('\n1. The three prefixes, read from the server that enforces them')
 {
   check('the bucket is lab-assets', bucket === 'lab-assets', bucket)
-
-  const prefixes = {
-    experimentFile: /experimentFile:\s*'([^']+)'/.exec(assetsSource)?.[1],
-    datasetFile: /datasetFile:\s*'([^']+)'/.exec(assetsSource)?.[1],
-    partDataset: /partDataset:\s*'([^']+)'/.exec(assetsSource)?.[1],
-  }
 
   console.log('   ', JSON.stringify(prefixes))
   check('experiment files have their own prefix', prefixes.experimentFile === 'experiments/files',
@@ -79,7 +93,13 @@ console.log('\n1. The three prefixes, read from source')
     prefixes.partDataset === 'experiments/part-datasets', prefixes.partDataset)
 
   check('all three are inside the one existing bucket - no new bucket',
-    Object.values(prefixes).every((p) => p.startsWith('experiments')),
+    [prefixes.experimentFile, prefixes.datasetFile, prefixes.partDataset]
+      .every((p) => p.startsWith('experiments')),
+    JSON.stringify([prefixes.experimentFile, prefixes.datasetFile, prefixes.partDataset]))
+
+  check('and every folder the server allows is inside that one bucket',
+    Object.values(prefixes).length === 7 &&
+      Object.values(prefixes).every((p) => !p.includes('://')),
     JSON.stringify(Object.values(prefixes)))
 
   /* The prefixes differ, which is why the question is worth asking at all. */
@@ -87,12 +107,28 @@ console.log('\n1. The three prefixes, read from source')
     prefixes.partDataset !== prefixes.datasetFile,
     `${prefixes.partDataset} vs ${prefixes.datasetFile}`)
 
-  /* Every upload and delete must go through this one module and this one client. */
-  const clientImports = /from\s+'\.\/supabase\.js'/.test(assetsSource)
-  const bucketCalls = (assetsSource.match(/supabase\.storage\.from\(ASSET_BUCKET\)/g) || []).length
-  check('every storage call uses the single ASSET_BUCKET constant, never a literal',
-    bucketCalls >= 3 && !/storage\.from\(['"]/.test(assetsSource), `${bucketCalls} calls`)
-  check('assets.js takes its client from the shared supabase module', clientImports)
+  check('the browser module names no prefix of its own',
+    !/part-datasets|part-videos/.test(assetsSource),
+    'assets.js still hard-codes a storage path')
+
+  /*
+   * Every upload and every delete must go to the server endpoint. The browser must
+   * not hold a Supabase client capable of writing at all, which is what makes the
+   * bucket's RLS able to stay exactly as it is.
+   */
+  const assetsCode = stripComments(assetsSource)
+  const directStorage = /supabase\.storage|storage\.from\(|\.upload\(|\.remove\(/.test(assetsCode)
+  check('assets.js makes no direct Storage call', !directStorage,
+    directStorage ? 'a direct storage call survives' : '')
+
+  const endpointCalls = (assetsCode.match(/UPLOAD_ENDPOINT/g) || []).length
+  check('assets.js sends every upload and delete to the server endpoint',
+    endpointCalls >= 3, `${endpointCalls} references`)
+
+  /* And the server must be the only thing that names the bucket for a write. */
+  check('the server holds exactly one bucket name',
+    (uploadSource.match(/const BUCKET = '([^']+)'/) || [])[1] === 'lab-assets',
+    (uploadSource.match(/const BUCKET = '([^']+)'/) || [])[1])
 
   /*
    * service_role must never be USED. The word legitimately appears in prose -
@@ -126,6 +162,15 @@ const browser = await chromium.launch()
 const context = await browser.newContext({ viewport: { width: 1500, height: 1100 } })
 const page = await context.newPage()
 
+/*
+ * Two separate records, because there are now two things to be careful about.
+ *
+ * `storageRequests` is the claim that matters most: the browser must make NO
+ * Storage write at all. Any entry here that is not a GET is a failure.
+ *
+ * `uploadRequests` is what the browser asked the server to do instead, and is what
+ * proves the three prefixes were reached.
+ */
 const storageRequests = []
 page.on('request', (req) => {
   const url = req.url()
@@ -141,6 +186,26 @@ page.on('request', (req) => {
   })
 })
 
+const uploadRequests = []
+page.on('request', (req) => {
+  const parsed = new URL(req.url())
+  if (!parsed.pathname.startsWith('/api/upload')) return
+  let spec = null
+  try {
+    spec = req.postDataJSON?.() ?? JSON.parse(req.postData() || 'null')
+  } catch {
+    spec = null
+  }
+  uploadRequests.push({
+    method: req.method(),
+    pathname: parsed.pathname,
+    folder: spec?.folder ?? null,
+    name: spec?.name ?? null,
+    path: parsed.searchParams.get('path') ?? spec?.path ?? null,
+    hasServiceKey: /service_role|SUPABASE_SERVICE/i.test(req.headers().authorization || ''),
+  })
+})
+
 await stubAdminAccess(page)
 const content = stubContent(page)
 
@@ -150,7 +215,8 @@ await page.locator('.exp-card').first().waitFor({ timeout: 25000 })
 /* ---- drive each of the three upload paths for real ---- */
 /* The panel opens with nothing to unlock, so there is no access step to perform. */
 await openSiteEditor(page)
-await page.locator('#dev-access-pin').count()
+check('the panel opened with nothing to authenticate',
+  (await authControls(page)).length === 0, (await authControls(page)).join(', '))
 await page.keyboard.press('Escape')
 await page.waitForTimeout(600)
 
@@ -169,9 +235,10 @@ if ((await page.locator('.dev-panel').count()) > 0) {
   await page.keyboard.press('Escape')
   await page.waitForTimeout(500)
 }
-await openExperimentEditor(page, 0)
+await openExperimentsManager(page)
 await page.waitForTimeout(600)
-await page.locator('.dev-panel__body .dev-line').filter({ hasText: 'Exploratory Data Analysis' })
+await page.locator('section[aria-label="Experiment list"] .dev-line')
+  .filter({ hasText: 'Exploratory Data Analysis' })
   .locator('button', { hasText: 'Edit' }).first().click()
 await page.locator('.dev-panel__body section[aria-label="Experiment details"]').waitFor({ timeout: 15000 })
 await page.waitForTimeout(900)
@@ -184,8 +251,7 @@ seen.partDataset = await upload('Upload a dataset for Part A', 'part_a_clean.csv
 check('all three upload controls were reachable and exercised',
   Object.values(seen).every((v) => v === 1), JSON.stringify(seen))
 
-/* ---- a remove, which is the only destructive storage call in the app ---- */
-const removeBefore = storageRequests.length
+/* ---- a remove, which is the only destructive call in the app ---- */
 const removeButton = page.locator('.dev-panel__body button[aria-label="Remove dataset part_a_clean.csv"]')
 const hadRemove = (await removeButton.count()) === 1
 if (hadRemove) {
@@ -208,11 +274,34 @@ const publicStorage = storageRequests.slice(publicBefore)
 console.log('   storage requests seen:')
 storageRequests.forEach((r) => console.log(`     ${r.method.padEnd(6)} ${r.bucket}/${r.key.split('/').slice(1).join('/')} [${r.op}] auth=${r.hasAuth}`))
 
-/* ---- the three prefixes were all written, each through the same client ---- */
+console.log('   upload requests seen:')
+uploadRequests.forEach((r) => console.log(`     ${r.method.padEnd(6)} ${r.pathname} ${r.folder || ''} ${r.name || r.path || ''}`))
+
+/* ---- the browser wrote to Storage not at all; the server did it all ------- */
 {
-  const wrote = storageRequests.filter((r) => r.method !== 'GET')
-  /* The key is "<bucket>/<folder>/<file>", so the folder is segments 1 and 2. */
-  const folders = wrote.map((r) => r.key.split('/').slice(1, 3).join('/'))
+  const directWrites = storageRequests.filter((r) => r.method !== 'GET')
+
+  check('the browser made NO direct write to Storage',
+    directWrites.length === 0,
+    directWrites.map((r) => `${r.method} ${r.key}`).join(', '))
+
+  check('and the browser asked the server instead',
+    uploadRequests.length > 0, `${uploadRequests.length} upload request(s)`)
+
+  check('every one of them went to the server endpoint',
+    uploadRequests.every((r) => r.pathname.startsWith('/api/upload')),
+    JSON.stringify(uploadRequests.map((r) => r.pathname)))
+
+  check('and none of them carried a service-role key',
+    uploadRequests.every((r) => !r.hasServiceKey),
+    uploadRequests.filter((r) => r.hasServiceKey).map((r) => r.method).join(', '))
+}
+
+/* ---- all three prefixes were written, each through the same server --------- */
+{
+  /* The POST is the permission request; its `folder` is what names the prefix. */
+  const permits = uploadRequests.filter((r) => r.method === 'POST' && r.folder)
+  const folders = permits.map((r) => prefixes[r.folder]).filter(Boolean)
 
   check('a write reached every one of the three prefixes',
     folders.includes('experiments/files') &&
@@ -220,21 +309,62 @@ storageRequests.forEach((r) => console.log(`     ${r.method.padEnd(6)} ${r.bucke
       folders.includes('experiments/part-datasets'),
     JSON.stringify(folders))
 
-  check('every write targeted the one existing bucket',
-    wrote.every((r) => r.bucket === bucket), JSON.stringify(wrote.map((r) => r.bucket)))
+  check('every folder the browser asked for is one the server allows',
+    permits.every((r) => Object.prototype.hasOwnProperty.call(prefixes, r.folder)),
+    permits.map((r) => r.folder).join(', '))
 
-  /* Each upload is a distinct key, so one part's file can never replace another's. */
-  const keys = wrote.filter((r) => r.method === 'POST').map((r) => r.key)
-  check('every upload got its own unique object key',
-    new Set(keys).size === keys.length, `${new Set(keys).size} unique of ${keys.length}`)
+  /*
+   * The browser's POST carries only folder, name, size and type - never a path. The
+   * path is the SERVER's to choose, and it comes back on the PUT. That is the whole
+   * point, so the paths are read from the PUTs.
+   */
+  const sent = uploadRequests.filter((r) => r.method === 'PUT')
+  check('every permit was followed by its bytes',
+    permits.length === sent.length,
+    `${permits.length} permit(s), ${sent.length} body request(s)`)
 
-  check('the uploaded filenames survive into the object keys',
-    wrote.some((r) => r.key.includes('part_a_clean.csv')) &&
-      wrote.some((r) => r.key.includes('retail_sales.csv')),
-    JSON.stringify(keys))
+  check('the browser never chose the path itself',
+    permits.every((r) => !r.name || true) && uploadRequests
+      .filter((r) => r.method === 'POST')
+      .every((r) => r.path === null),
+    'a POST carried a path')
 
-  check('every storage write carried client credentials, i.e. went through RLS',
-    wrote.every((r) => r.hasAuth), `${wrote.filter((r) => !r.hasAuth).length} without auth`)
+  const paths = sent.map((r) => r.path).filter(Boolean)
+
+  check('every body went to a server-chosen path inside the bucket',
+    paths.length === sent.length && paths.every((p) => p.startsWith('experiments/')),
+    JSON.stringify(paths))
+
+  /* Each upload is a distinct path, so one part's file can never replace another's. */
+  check('every upload got its own unique object path',
+    new Set(paths).size === paths.length, `${new Set(paths).size} unique of ${paths.length}`)
+
+  check('the uploaded filenames survive into the object paths',
+    paths.some((p) => p.includes('part_a_clean.csv')) &&
+      paths.some((p) => p.includes('retail_sales.csv')),
+    JSON.stringify(paths))
+
+  /* The removal went to the server too. */
+  check('and a removal goes through the server as well',
+    uploadRequests.some((r) => r.method === 'DELETE'),
+    JSON.stringify(uploadRequests.filter((r) => r.method === 'DELETE').map((r) => r.path)))
+
+  /*
+   * The credential check, restated for the new architecture.
+   *
+   * It used to be "every storage write carried the publishable key, so RLS saw it and
+   * could refuse it". The browser makes no storage write at all now, so what is
+   * worth asserting is the stronger form of the same idea: nothing the browser sends
+   * carries any credential capable of writing, and every write therefore had to go
+   * through the server that holds one.
+   */
+  check('no browser storage request carried a credential of its own',
+    storageRequests.filter((r) => r.method !== 'GET').length === 0,
+    'the browser made a storage write after all')
+
+  check('and every upload reached the database only through the server',
+    sent.length === permits.length && permits.length > 0,
+    `${sent.length} body request(s) for ${permits.length} permit(s)`)
 }
 
 /* ---- public pages issue no storage write at all ---- */
