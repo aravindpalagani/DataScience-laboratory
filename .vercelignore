@@ -1,0 +1,26 @@
+# Files the deployment does not need.
+#
+# Vercel uploads the project to build it, so anything listed here never reaches the
+# build. Nothing here affects the running site.
+#
+# The test suites are excluded because they exist to run locally against a stub:
+# publishing them would ship the fixture content and a harness that exists to
+# intercept requests, which is confusing at best. `npm run build` does not use them.
+
+work/
+
+# Local build output. Vercel runs the build itself.
+dist/
+
+# Editor and OS noise.
+.vscode/
+.idea/
+.DS_Store
+*.log
+
+# NOTE: .env is already git-ignored and is never uploaded - the server credentials
+# come from the Vercel project's environment variables, not from a file.
+#
+# api/ and server/ are deliberately NOT ignored. They are the write path and must be
+# deployed. They contain no credentials: the service-role key is read from
+# process.env at request time.

@@ -423,16 +423,24 @@ console.log('\n5. Site ⋮ opens the site content editor')
       { hasText: 'Where this content is stored' }).count()) === 1)
 
   /*
-   * The security section must describe the gate that actually exists. It used to
-   * explain a PIN that the interface no longer asks for, which would have left the
-   * most reassuring part of this panel describing something that cannot happen.
+   * The security section must describe how a save actually works now.
+   *
+   * It is the one place in the interface that talks about protection, so if it were
+   * left describing the old arrangement it would be actively misleading to whoever
+   * maintains the site - worse than saying nothing.
    */
   const securityText = await page.locator('section[aria-label="Editing security"]').innerText()
   check('5 the security section exists',
     (await page.locator('section[aria-label="Editing security"]').count()) === 1)
-  check('5 and describes the session and Row Level Security',
-    /session/i.test(securityText) && /row level security/i.test(securityText),
-    securityText.replace(/\s+/g, ' ').slice(0, 100))
+  check('5 and says a save goes through the server',
+    /server/i.test(securityText) && /service-role key/i.test(securityText),
+    securityText.replace(/\s+/g, ' ').slice(0, 120))
+  check('5 and states that Row Level Security is unchanged',
+    /row level security is unchanged/i.test(securityText),
+    securityText.replace(/\s+/g, ' ').slice(0, 160))
+  check('5 and does not pretend the browser holds a session',
+    !/this browser can save|this browser cannot save/i.test(securityText),
+    (securityText.match(/.{0,30}this browser.{0,30}/i) || [''])[0])
   check('5 and mentions no PIN at all',
     !/\bPIN\b/i.test(securityText) && !/verify_dev_pin/.test(securityText),
     (securityText.match(/.{0,30}\bPIN\b.{0,20}/i) || [''])[0])

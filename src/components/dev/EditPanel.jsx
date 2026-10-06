@@ -224,7 +224,6 @@ function DataTools({ onReset, usageRatio }) {
     students,
     supabaseReady,
     sync,
-    isAdmin,
     migrationPending,
     runMigration,
   } = useContent()
@@ -295,26 +294,6 @@ function DataTools({ onReset, usageRatio }) {
             <span>
               Supabase could not be reached: {sync.error} The site is showing the cached copy;
               saving is unavailable until the connection returns.
-            </span>
-          </div>
-        )}
-
-        {/*
-         * Why saving is or is not available, stated plainly.
-         *
-         * There is no sign-in control anywhere in this interface, so this is not a
-         * prompt and does not invite one - it is a statement of what the database
-         * will accept from this browser. It sits with the storage and connection
-         * readout above because that is exactly what it is: part of "where this
-         * content is stored".
-         */}
-        {!isAdmin && supabaseReady && (
-          <div className="dev-status dev-status--warn" role="status">
-            <Icon name="info" size={16} />
-            <span>
-              This browser is not authorised to write, so saving is refused by the database. You
-              can edit anything here; a change stays in this tab until a browser that is authorised
-              stores it.
             </span>
           </div>
         )}

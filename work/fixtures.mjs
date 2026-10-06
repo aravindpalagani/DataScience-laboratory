@@ -313,8 +313,19 @@ export function fixtureDocument() {
 const guardedContexts = new Map()
 
 export function stubContent(page, { document = fixtureDocument() } = {}) {
-  /** Everything the app tried to persist, newest last. Never leaves the browser. */
+  /** Everything the app asked the server to store, newest last. Never leaves the browser. */
   const writes = []
+  /**
+   * Direct writes to PostgREST, which the browser must never make.
+   *
+   * Empty in a correct build: reads are public and arrive at the table, but writes
+   * go through /api/content. `verify-write-protection.mjs` asserts this stays empty.
+   */
+  const directWrites = []
+  /** The apikey the app sent on its own read. See the GET branch below. */
+  let observedReadKey = null
+  /** The Supabase project the app actually read from, from that same request. */
+  let observedProjectUrl = null
   let current = document
 
   /*
@@ -341,6 +352,29 @@ export function stubContent(page, { document = fixtureDocument() } = {}) {
       escapes.push(`${request.method()} ${request.url().replace(/\?.*$/, '')}`)
       return route.abort('blockedbyclient')
     })
+    /*
+     * The write endpoint, guarded too.
+     *
+     * A suite that forgets to stub `/api/content` would otherwise reach the REAL
+     * dev-server handler, which would attempt a real write with whatever
+     * SUPABASE_SERVICE_ROLE_KEY the machine happens to hold. The server-side guard
+     * is what makes a mistake non-destructive rather than a near miss.
+     */
+    context.route('**/api/content', (route) => {
+      if (route.request().method() === 'POST') {
+        const request = route.request()
+        escapes.push(`${request.method()} ${request.url()}`)
+        return route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            error: 'escaped',
+            message: 'The write endpoint was reached by a suite that did not stub it.',
+          }),
+        })
+      }
+      return route.fallback()
+    })
   }
 
   /* Written before the app's first script runs, so the first paint uses it. */
@@ -348,11 +382,66 @@ export function stubContent(page, { document = fixtureDocument() } = {}) {
     window.localStorage.setItem('mbu-dslab.content.v1', JSON.stringify(seed))
   }, document)
 
+  /*
+   * The canonical write path.
+   *
+   * The app no longer writes to PostgREST; it POSTs the document to /api/content and
+   * a server-side function performs the upsert. So this is what a write looks like
+   * from the browser, and it is where the suites intercept.
+   *
+   * The response mirrors what the real handler returns - `ok: true` plus the row it
+   * wrote - so the client's success handling is exercised for real rather than
+   * against a shape it never sees. The handler's own decision-making is proven
+   * separately in verify-write-endpoint.mjs, which runs the real code.
+   */
+  page.route('**/api/content', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+
+    let payload = null
+    try {
+      payload = JSON.parse(route.request().postData() || 'null')
+    } catch {
+      payload = null
+    }
+
+    if (!payload || typeof payload !== 'object') {
+      return route.fulfill({
+        status: 400,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'invalid_document', message: 'Nothing to store.' }),
+      })
+    }
+
+    writes.push({ method: 'POST', payload })
+    current = payload
+
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        ok: true,
+        id: 'main',
+        stored_at: new Date().toISOString(),
+        stored_by: null,
+      }),
+    })
+  })
+
   page.route('**/rest/v1/site_content**', async (route) => {
     const request = route.request()
     const method = request.method()
 
     if (method === 'GET') {
+      /*
+       * The apikey the app really sent.
+       *
+       * Read from the wire rather than scraped out of the bundle: this is the
+       * credential the browser genuinely holds, which is the one a suite must prove
+       * cannot write.
+       */
+      observedReadKey = request.headers().apikey || null
+      observedProjectUrl = `${request.url().split('/rest/')[0]}`
+
       /*
        * An array of one row, which is the shape the real endpoint returns. The
        * app reads it with `.maybeSingle()`, so the payload must match what the
@@ -366,23 +455,29 @@ export function stubContent(page, { document = fixtureDocument() } = {}) {
       })
     }
 
-    /* Record the intent, then accept it, so a save can be exercised safely. */
-    let payload = null
-    try {
-      payload = JSON.parse(request.postData() || 'null')
-    } catch {
-      payload = request.postData()
-    }
-    writes.push({ method, payload })
-
-    const incoming = payload?.data
-    if (incoming && typeof incoming === 'object') current = incoming
-
+    /*
+     * A direct write to the database, which the app must never make.
+     *
+     * Reads are public by design and still arrive here. Writes do not: they go to
+     * /api/content, so a POST, PATCH or PUT to this table means the browser tried to
+     * write with the publishable key - exactly the thing that must not happen.
+     *
+     * It is recorded rather than quietly allowed, and refused the way Row Level
+     * Security refuses it, so a suite can assert that the list is empty instead of
+     * taking the absence of a crash as proof.
+     */
+    directWrites.push({
+      method,
+      url: request.url().replace(/\?.*$/, ''),
+      hasServiceRole: /service_role/i.test(request.headers().authorization || ''),
+    })
     return route.fulfill({
-      status: 200,
+      status: 401,
       contentType: 'application/json',
-      headers: { Prefer: 'return=representation' },
-      body: JSON.stringify([{ data: current, updated_at: new Date().toISOString() }]),
+      body: JSON.stringify({
+        code: '42501',
+        message: 'row-level security',
+      }),
     })
   })
 
@@ -405,6 +500,23 @@ export function stubContent(page, { document = fixtureDocument() } = {}) {
   return {
     writes: () => writes,
     writeCount: () => writes.length,
+    /**
+     * Writes the browser attempted straight at the database with the publishable key.
+     *
+     * Expected to be empty. A non-empty list means the server-side write path is not
+     * being used and the publishable key is being trusted to write - which RLS would
+     * refuse in production anyway.
+     */
+    directWrites: () => [...directWrites],
+    /**
+     * The publishable key the app used for its read, taken from the request it made.
+     *
+     * This is exactly what an attacker lifting the credential out of the bundle would
+     * have, so it is the right thing to try a direct write with.
+     */
+    readKey: () => observedReadKey,
+    /** The Supabase project URL the app read from, seen on the wire. */
+    projectUrl: () => observedProjectUrl,
     lastWrite: () => writes[writes.length - 1] ?? null,
     stored: () => current,
     patchDocument,

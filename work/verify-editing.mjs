@@ -23,6 +23,7 @@ import { chromium } from 'playwright'
 
 import {
   authControls,
+  hasWritableSession,
   openExperimentEditor,
   openExperimentsManager,
   openSiteEditor,
@@ -67,17 +68,30 @@ page.on('dialog', async (dialog) => {
 })
 
 /*
- * A writable session is seeded, so every save in sections 3 to 11 is a real write
- * that really reaches the captured document.
+ * No session is seeded.
  *
- * It is seeded rather than obtained through the interface because there is no
- * interface step that produces one - that is the whole point of this change. The
- * browser behaves exactly as a browser with an accepted session behaves; what
- * differs is only what the database would have accepted, which is the property
- * section 2 checks from the other side.
+ * A write no longer depends on one: the document is posted to a server-side
+ * endpoint that holds the service-role key, so every save in sections 3 to 11 is a
+ * real write from a browser that has never authenticated and was never asked to.
  */
-await stubAdminAccess(page)
+await stubAdminAccess(page, { session: false })
 const content = stubContent(page)
+
+/**
+ * Waits for the stub to have recorded at least `n` writes.
+ *
+ * A save goes over the network and through the app's own queue, so it lands a tick
+ * or two after the click. Asserting on the count the instant it changes would be a
+ * test of timing rather than of behaviour.
+ */
+const waitForWrites = async (stub, n, timeout = 8000) => {
+  const deadline = Date.now() + timeout
+  while (Date.now() < deadline) {
+    if (stub.writeCount() >= n) return true
+    await page.waitForTimeout(150)
+  }
+  return false
+}
 
 const reload = async (path) => {
   if ((await page.locator('.dev-panel').count()) > 0) {
@@ -151,82 +165,88 @@ await page.locator('.exp-card').first().waitFor({ timeout: 25000 })
 }
 
 /* ========================================================================== */
-console.log('\n2. Nothing stands between the visitor and the editor')
+console.log('\n2. Nothing stands between the visitor and the editor, or the database')
 /* ========================================================================== */
 
 /*
- * Run in its own context, with the session withheld, because the claims below are
- * about the browser that can least do anything: if no gate appears here, none appears
- * anywhere.
+ * One section, because the two claims are one claim now: a save reaches Supabase
+ * from a browser that has never authenticated and was never asked for anything.
+ *
+ * No session is seeded anywhere in this suite. That is not a shortcut - it is the
+ * property under test. The credential that authorises a write lives in the
+ * server-side endpoint, so the browser holds none and is prompted for none.
  */
 {
-  const c = await browser.newContext({ viewport: { width: 1500, height: 1000 } })
-  const anon = await c.newPage()
-  anon.on('pageerror', (e) => errors.push(`[2] ${e.message}`))
-  const anonContent = stubContent(anon)
-  await stubAdminAccess(anon, { session: false })
+  check('the harness seeded no session for this whole suite',
+    (await hasWritableSession(page)) === false, 'a session was seeded after all')
 
-  /*
-   * A local dismiss, because the suite's helpers all operate on the main page. This
-   * context is a separate page and pressing Escape must be aimed at it.
-   */
-  const closeHere = async () => {
-    if ((await anon.locator('.dev-panel').count()) === 0) return
-    await anon.keyboard.press('Escape')
-    await anon.locator('.dev-panel').waitFor({ state: 'detached', timeout: 15000 })
-  }
-
-  await anon.goto(`${BASE}/`, { waitUntil: 'networkidle' })
-  await anon.locator('.exp-card').first().waitFor({ timeout: 25000 })
-
-  const list = await openExperimentsManager(anon)
+  const list = await openExperimentsManager(page)
 
   check('no browser prompt, alert or confirm was used',
     strayDialogs.length === 0, strayDialogs.join(', '))
   check('no credential control is offered anywhere in the panel',
-    (await authControls(anon)).length === 0, (await authControls(anon)).join(', '))
-  check('the panel mentions no sign-in step',
-    !/sign in|signed in|password|authoris/i.test(await anon.locator('.dev-panel').innerText()),
-    (await anon.locator('.dev-panel').innerText()).replace(/\s+/g, ' ').slice(0, 100))
+    (await authControls(page)).length === 0, (await authControls(page)).join(', '))
+  check('the panel mentions no sign-in or authorisation step',
+    !/sign in|signed in|password|authoris/i.test(await page.locator('.dev-panel').innerText()),
+    (await page.locator('.dev-panel').innerText()).replace(/\s+/g, ' ').slice(0, 100))
 
-  check('"+ ADD" opens the editor surface', (await anon.locator('.dev-panel').count()) === 1)
+  check('"+ ADD" opens the editor surface', (await page.locator('.dev-panel').count()) === 1)
   check('the surface is a modal dialog',
-    (await anon.locator('.dev-panel [role="dialog"][aria-modal="true"]').count()) === 1)
+    (await page.locator('.dev-panel [role="dialog"][aria-modal="true"]').count()) === 1)
   check('the management list is what it holds',
     (await list.locator('.dev-line').count()) >= 3)
   check('and no tab strip: the editor is chosen by the request that opened it',
-    (await anon.locator('.dev-tabs').count()) === 0)
+    (await page.locator('.dev-tabs').count()) === 0)
 
-  /* --- a save on this browser is refused, and said so honestly --- */
-  await closeHere()
-  await openSiteEditor(anon)
-  await anon.locator('.dev-panel__body .dev-field')
-    .filter({ has: anon.locator('.dev-label:text-is("Subject code")') })
+  /* --- and the save goes through, permanently, with nothing asked --- */
+  await dismissPanel()
+  await switchTo(() => openSiteEditor(page))
+  await page.locator('.dev-panel__body .dev-field')
+    .filter({ has: page.locator('.dev-label:text-is("Subject code")') })
     .locator('input').fill('DS401')
-  await anon.locator('.dev-panel__body button', { hasText: 'Save changes' }).first().click()
-  await anon.waitForTimeout(2000)
+  /* The baseline has to be read BEFORE the click, or a fast save is missed. */
+  const writesBeforeSave = content.writeCount()
 
-  const toasts = (await anon.locator('.toast').allInnerTexts()).join(' || ')
-  check('a save is refused when the database would not accept it',
-    /not authorised|nothing was sent/i.test(toasts), toasts.slice(0, 120))
-  check('and it never claims to have saved',
-    !/saved successfully|changes saved|stored successfully/i.test(toasts), toasts.slice(0, 120))
-  check('while saying the change is held, not discarded',
-    /held rather than discarded|stands in this tab/i.test(toasts), toasts.slice(0, 150))
-  check('and nothing at all reached the database',
-    anonContent.writeCount() === 0, `${anonContent.writeCount()} write(s)`)
+  await page.locator('.dev-panel__body button', { hasText: 'Save changes' }).first().click()
 
-  /* The edit still stands in the tab, which is the honest outcome to leave behind. */
-  check('the edit is still visible in the tab rather than lost',
-    (await anon.locator('.uni-card__subject-value').innerText()).includes('DS401'),
-    (await anon.locator('.uni-card__subject-value').innerText()).trim())
+  const reached = await waitForWrites(content, writesBeforeSave + 1)
 
-  check('no request escaped to the live project', anonContent.escapes().length === 0,
-    anonContent.escapes().join(', '))
+  check('a save from a browser with no session reaches the server', reached,
+    `${writesBeforeSave} -> ${content.writeCount()}`)
 
-  await anon.screenshot({ path: join(SHOTS, '2-no-auth.png') })
-  await closeHere()
-  await c.close()
+  /*
+   * The confirmation toast is transient and appears a moment after the write, so it
+   * is waited for AFTER the click. Polling here rather than reading once matters: a
+   * save that succeeds quickly would otherwise be reported as having said nothing.
+   */
+  const said = []
+  for (let i = 0; i < 40; i += 1) {
+    for (const text of await page.locator('.toast').allInnerTexts()) {
+      if (!said.includes(text.trim())) said.push(text.trim())
+    }
+    if (said.some((x) => /saved/i.test(x))) break
+    await page.waitForTimeout(150)
+  }
+  check('and it is reported as saved', said.some((x) => /saved/i.test(x)), JSON.stringify(said))
+  check('with no error banner claiming a problem',
+    (await page.locator('.dev-status--error').count()) === 0,
+    JSON.stringify(await page.locator('.dev-status--error').allInnerTexts()))
+  check('and the change is in the document the server was given',
+    content.stored()?.site?.subjectCode === 'DS401', content.stored()?.site?.subjectCode)
+  check('with no direct write to the database attempted',
+    content.directWrites().length === 0,
+    content.directWrites().map((w) => `${w.method} ${w.url}`).join(', '))
+
+  /* It must survive a reload, which is what "permanent" has to mean. */
+  await dismissPanel()
+  await reload('/')
+  const shownCode = (await page.locator('.uni-card__subject-value').innerText()).trim()
+  check('and it survives a reload', shownCode.includes('DS401'), shownCode)
+
+  check('no request escaped to the live project', content.escapes().length === 0,
+    content.escapes().join(', '))
+
+  await page.screenshot({ path: join(SHOTS, '2-no-auth.png') })
 }
 
 /* ========================================================================== */
@@ -609,8 +629,8 @@ console.log('\n12. There is no way to authenticate, anywhere in the app')
  * appeared in only one of them it would be a gate, and a gate is what is gone.
  */
 for (const variant of [
-  { seeded: false, label: 'a browser the database would refuse' },
-  { seeded: true, label: 'a browser the database accepts' },
+  { seeded: false, label: 'a browser that has never signed in' },
+  { seeded: true, label: 'a browser that happens to hold a session' },
 ]) {
   const c = await browser.newContext({ viewport: { width: 1500, height: 1000 } })
   const p = await c.newPage()

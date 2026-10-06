@@ -3,14 +3,19 @@
  *
  * SECURITY
  * --------
- * Only the publishable ("anon" / "publishable") key is used here. That key is
- * designed to be shipped to the browser - it is embedded in the JavaScript
- * bundle by definition, and is safe to publish *because* Row Level Security
- * decides what it can do. A visitor who copies it out of the bundle still gets
- * read-only access.
+ * Only the publishable ("anon" / "publishable") key is used here, and this client is
+ * used for READS only. That key is designed to be shipped to the browser - it is
+ * embedded in the JavaScript bundle by definition, and is safe to publish *because*
+ * Row Level Security decides what it can do. A visitor who copies it out of the
+ * bundle still gets read-only access.
  *
- * The service_role key bypasses RLS entirely. It must never be placed in this
- * file, in any VITE_* variable, or anywhere else that reaches the browser.
+ * The service_role key bypasses RLS entirely. It must never be placed in this file,
+ * in any VITE_* variable, or anywhere else that reaches the browser. Writes do not
+ * come through here at all: they are posted to /api/content, and a server-side
+ * function holds that key. See server/contentWrite.js.
+ *
+ * Nothing in this directory may read process.env, import from `server/`, or name a
+ * credential. The line between "browser" and "server" is this module's existence.
  *
  * Configuration comes from Vite environment variables:
  *   VITE_SUPABASE_URL
@@ -35,13 +40,9 @@ export const supabase = isSupabaseConfigured
   ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
       auth: {
         /*
-         * Keep any session in localStorage rather than in memory.
-         *
-         * There is no sign-in form, so a session can only be one this browser was
-         * already holding; keeping it across reloads is what makes a write
-         * authorised again after a refresh instead of silently reverting to
-         * "this browser cannot save". Read-only visitors never hold one, so this
-         * costs them nothing.
+         * The browser never signs in, so there is no session to keep - these are
+         * left at their defaults because the client is used for reads only, and
+         * reads must work for every visitor with no credentials at all.
          */
         persistSession: true,
         autoRefreshToken: true,

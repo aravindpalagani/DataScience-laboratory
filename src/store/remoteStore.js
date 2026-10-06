@@ -11,8 +11,12 @@
  *      developer is told the save did not reach the database rather than being
  *      left to believe it did.
  *
- * Only read and write of the single-row content document happen here; the
- * document shape is untouched.
+ * Reads go straight to Supabase with the publishable key, which is what makes the
+ * catalogue render for every visitor. Writes go to /api/content, a server-side
+ * function that holds the service-role key - see saveRemoteState.
+ *
+ * Reads and writes therefore take different routes on purpose: the read path must
+ * be public, and the write path must not be.
  */
 
 import {
@@ -88,95 +92,76 @@ export async function fetchRemoteState() {
   return normalised
 }
 
-/**
- * PostgREST reports an unknown column as PGRST204. That is what happens if
- * site_content was created without the optional updated_by column, so the save
- * retries once without it rather than failing outright.
- */
-function isMissingColumnError(error, column) {
-  return (
-    error?.code === 'PGRST204' ||
-    new RegExp(`could not find the '?${column}'? column`, 'i').test(error?.message || '')
-  )
-}
+/** The same-origin endpoint that performs the canonical write. */
+const WRITE_ENDPOINT = '/api/content'
 
 /**
- * Persists the document as the administrator.
+ * Asks the server to store the document.
  *
- * Uses an upsert on the fixed row id, so the same call both creates the first
- * document and updates an existing one. updated_at is always refreshed and
- * updated_by records who made the change.
+ * The browser never writes to the database. It hands the document to a server-side
+ * function that holds the service-role key, and that function decides. This is what
+ * makes a save permanent without the visitor holding a session: there is no session
+ * to hold, because the session is not what authorises the write any more - the
+ * server's credential is.
  *
- * updated_by is optional: if the column is not present the save is retried
- * without it, so a table created from the minimal schema still works.
+ * It also means the publishable key in the bundle is, and stays, incapable of
+ * writing. A visitor who copies it out still gets exactly the read-only access RLS
+ * gives them.
+ *
+ * Returns `{ ok: true }` only once the server has confirmed the write. Anything else
+ * is reported, and nothing local is marked as synced.
  */
 export async function saveRemoteState(state) {
   if (!isSupabaseConfigured) {
     return { ok: true, message: 'Saved to this browser only - Supabase is not configured.' }
   }
 
-  const { data: sessionData } = await supabase.auth.getSession()
-  const user = sessionData?.session?.user
-
-  if (!user) {
-    /*
-     * `reason` is what lets the caller tell this apart from a write the database
-     * actually rejected.
-     *
-     * The distinction matters: a missing session is a timing problem the caller
-     * can resolve by waiting for the sign-in to finish, whereas an RLS refusal or
-     * a network error is a real failure that must be reported and not retried
-     * silently. Matching on the message text would break the moment the wording
-     * changed, so the reason travels as data.
-     */
-    /*
-     * The wording matters more than usual here, because the interface no longer
-     * offers any way to sign in. Two things must be true at once and neither may be
-     * softened:
-     *
-     *   - the change was NOT stored. Saying "saved" would be a lie every other
-     *     visitor would then contradict.
-     *   - the change was not thrown away either. The caller holds it, so "nothing
-     *     was saved" with no other word would be untrue the moment a session
-     *     appears.
-     *
-     * So it says exactly what happened: nothing was sent from this browser, the
-     * edit stands in this tab, and the change is being held rather than discarded.
-     */
+  let response
+  try {
+    response = await fetch(WRITE_ENDPOINT, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      /*
+       * Same-origin by construction, so there is no CORS preflight and no
+       * credential to attach. The browser sends Origin; the server checks it.
+       */
+      body: JSON.stringify({ ...state, version: SCHEMA_VERSION }),
+    })
+  } catch (error) {
     return {
       ok: false,
-      reason: 'no-session',
+      reason: 'unreachable',
       message:
-        'Nothing was sent to Supabase: this browser is not authorised to write, ' +
-        'so other visitors will not see this change. It stands in this tab and is ' +
-        'being held rather than discarded.',
+        'The save could not reach this site’s server, so nothing was stored. ' +
+        'Check your connection and try again.',
     }
   }
 
-  const row = {
-    id: CONTENT_ROW_ID,
-    data: { ...state, version: SCHEMA_VERSION },
-    updated_at: new Date().toISOString(),
-    updated_by: user.email ?? null,
+  let payload = null
+  try {
+    payload = await response.json()
+  } catch {
+    payload = null
   }
 
-  let { error } = await supabase
-    .from(CONTENT_TABLE)
-    .upsert({ ...row }, { onConflict: 'id' })
-
-  if (error && isMissingColumnError(error, 'updated_by')) {
-    const { updated_by, ...withoutColumn } = row
-    const retry = await supabase
-      .from(CONTENT_TABLE)
-      .upsert(withoutColumn, { onConflict: 'id' })
-    error = retry.error
+  if (!response.ok || !payload?.ok) {
+    /*
+     * The server's own wording is used when it sent one, because it is the layer
+     * that knows what went wrong - a misconfigured deployment and a rejected write
+     * look identical from here otherwise.
+     */
+    return {
+      ok: false,
+      reason: payload?.error || 'write_failed',
+      message:
+        payload?.message ||
+        'The server could not store the change, so nothing was saved.',
+    }
   }
-
-  if (error) return { ok: false, message: describeSupabaseError(error) }
 
   saveLocalCache(state)
   markSynced()
-  return { ok: true }
+  return { ok: true, storedAt: payload.stored_at ?? null }
 }
 
 /**

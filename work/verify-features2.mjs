@@ -87,11 +87,17 @@ page.on('dialog', async (dialog) => {
   await dialog.dismiss()
 })
 
-/* Counts writes to the content row, so "the public cannot change anything" is
-   measured rather than assumed. */
+/*
+ * Counts canonical writes, so "exactly one save is one write" is measured rather
+ * than assumed.
+ *
+ * Writes go to /api/content now - the server-side function performs the upsert - so
+ * this watches that path. The directWrites list in the fixture separately records any
+ * attempt to write the database itself, which must stay empty.
+ */
 let contentWrites = 0
 page.on('request', (req) => {
-  if (req.url().includes('/rest/v1/site_content') && req.method() !== 'GET') {
+  if (req.url().includes('/api/content') && req.method() === 'POST') {
     contentWrites += 1
   }
 })
@@ -120,7 +126,7 @@ const dismissPanel = async () => {
  * catalogue with test data. Nothing it does now reaches Supabase: the GET is
  * answered with a fixture and writes are recorded and accepted in the browser.
  */
-await stubAdminAccess(page)
+await stubAdminAccess(page, { session: false })
 const contentStub = stubContent(page)
 
 await page.route('**/rest/v1/rpc/verify_dev_pin', (route) =>
@@ -427,8 +433,8 @@ check('Z and asks for no PIN, no email and no one-time code',
  * The session below is seeded by the harness because no interface step produces one -
  * the browser is otherwise indistinguishable from any other.
  */
-check('Z the harness seeded a writable session for the save checks',
-  (await hasWritableSession(page)) === true, 'no session was seeded')
+check('Z and this browser needs no session: the server holds the credential',
+  (await hasWritableSession(page)) === false, 'a session was seeded after all')
 check('Z and nothing in the panel was needed to arrange it',
   (await authControls(page)).length === 0, (await authControls(page)).join(', '))
 

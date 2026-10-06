@@ -211,46 +211,44 @@ export default function SiteSettingsEditor({ onSaved }) {
 }
 
 /**
- * States plainly what protects a canonical write, for whoever maintains the site.
+ * States plainly where a canonical write goes, for whoever maintains the site.
  *
- * There is no prompt in the interface - opening an editor asks for nothing, so
- * there is nothing here for a visitor to complete and nothing in the bundle worth
- * stealing. The decision is made in the database: a write is only accepted from a
- * session Row Level Security recognises, and `saveRemoteState` will not even send
- * one otherwise.
+ * A save does not go to the database from the browser. The browser posts the document
+ * to `/api/content`, a server-side function that holds the service-role key and
+ * performs the upsert. That key bypasses Row Level Security, which is precisely why
+ * it lives on the server and appears nowhere in the bundle.
  *
- * What is left in this section is the SQL that connects the two ends - the account
- * Supabase knows about, and `is_admin()` recognising it - because that link is easy
- * to get wrong and impossible to guess. The address is read from the current session
- * rather than written into the source, so no account is named in the shipped bundle.
+ * So there are two separate things, and conflating them is the usual mistake:
+ *
+ *   - the DATABASE is still protected. RLS is untouched, and the publishable key in
+ *     the browser still cannot write. Nothing here changes that.
+ *   - the ENDPOINT is the trust boundary for this app's writes. Anything that can
+ *     reach `/api/content` can store a document, which is why it accepts only a
+ *     published origin and rate-limits, and why a deployment that needs more should
+ *     set ALLOWED_ORIGIN and CONTENT_WRITE_TOKEN (see README).
+ *
+ * What is in this section is the SQL that records who last saved, so the row can be
+ * audited after the fact - which is the honest replacement for authorisation the
+ * browser cannot offer.
  */
 function SecuritySection() {
-  const { supabaseReady, isAdmin, session } = useContent()
-
-  /*
-   * The account to check, taken from the session that is actually present.
-   *
-   * A placeholder when there is none, because the SQL is a thing to run in the
-   * Supabase editor by hand - not something the page executes - and a guess in a
-   * code sample is clearer than a hard-coded address in the shipped bundle.
-   */
-  const account = session?.user?.email || 'your-administrator@example.com'
+  const { supabaseReady } = useContent()
 
   return (
     <section className="dev-card" aria-label="Editing security">
       <div className="dev-card__head">
         <h3 className="dev-card__title">Editing security</h3>
-        <span className={`badge ${isAdmin ? 'badge--success' : 'badge--navy'}`}>
-          {isAdmin ? 'This browser can save' : 'This browser cannot save'}
+        <span className={`badge ${supabaseReady ? 'badge--success' : 'badge--navy'}`}>
+          {supabaseReady ? 'Server-side write' : 'Local only'}
         </span>
       </div>
 
       <p className="dev-hint" style={{ fontSize: 'var(--fs-sm)', color: 'var(--ink-600)' }}>
-        Nothing here asks you for anything. Opening an editor is free, and it grants nothing —
-        there is no secret in the page to find. A save is accepted only if the <strong>Supabase
-        session</strong> it carries is recognised by <strong>Row Level Security</strong>, in the
-        database. On a browser that holds no such session the write is not sent at all, and the
-        panel says so rather than showing a save that did not happen.
+        Saving asks for nothing here, and holds nothing secret in the page. A change is
+        posted to this site’s own server, which holds the Supabase service-role key and
+        performs the write. <strong>Row Level Security is unchanged</strong> — the key in
+        the browser still cannot write, so a visitor who copies it out of the bundle
+        gains nothing.
       </p>
 
       {!supabaseReady && (
@@ -269,8 +267,8 @@ function SecuritySection() {
       >
         <Icon name="info" size={16} />
         <span>
-          A valid session is not enough on its own — Supabase also has to recognise the account
-          behind it as an administrator. Run this once to confirm the two are connected.
+          Because the server does the writing, the useful thing to keep is an audit trail.
+          Run this once to record who made each change:
         </span>
       </div>
 
@@ -285,13 +283,14 @@ function SecuritySection() {
           padding: 'var(--sp-4)',
         }}
       >
-{`-- Expect: t (is_admin recognises the account)
-select public.is_admin() is_admin,
-       '${account}'::text signed_in_as;
-
--- Optional: records who last saved, shown nowhere on the site.
+{`-- Optional: records who last saved, shown nowhere on the site.
+-- The server fills this in, so the column is all that is needed.
 alter table public.site_content
-  add column if not exists updated_by text;`}
+  add column if not exists updated_by text;
+
+-- Confirm the two policies that must stay as they are:
+--   anonymous -> SELECT only
+--   no anonymous INSERT / UPDATE / DELETE policy on site_content`}
       </pre>
     </section>
   )

@@ -184,40 +184,68 @@ Every save reports its outcome — **✓ Changes saved successfully** or
 success. A browser warning also appears if you reload the page with unsaved
 edits in progress.
 
+### How a save reaches Supabase
+
+**The browser never writes to the database.** A save posts the document to
+`/api/content`, a serverless function that holds the service-role key and performs
+the upsert:
+
+```
+browser  ──POST /api/content──▶  serverless function  ──service_role──▶  Supabase
+        (publishable key)         (service-role key)                     site_content
+```
+
+The publishable key that ships in the bundle can read. It cannot write, and it never
+had the credential to. The service-role key **bypasses** Row Level Security, which is
+precisely why it lives in the function's environment and appears nowhere else — it is
+read from `process.env` at request time, is never logged, and is never returned in a
+response.
+
+That is what makes a save permanent without a sign-in step: there is no session to
+hold, because the session is not what authorises a write any more. The server's
+credential is.
+
+| | Reads | Writes |
+| --- | --- | --- |
+| Path | PostgREST, publishable key | `POST /api/content`, then the server |
+| Who may do it | Everyone, by design | Anything that can reach the endpoint |
+| Holds the credential | No | Yes — server-side only |
+
 ### Security
 
-**There is no authentication in the interface.** Not a PIN, not a Developer Mode,
-not a sign-in form, not a password field. Press **+ ADD**, or a card's **⋮**, and
-the editor opens. Nothing is asked for, so there is nothing in the page to find,
-defeat, or mistake for the real thing.
+**There is no authentication in the interface.** Not a PIN, not a Developer Mode, not
+a sign-in form, not a password field. Press **+ ADD**, or a card's **⋮**, and the
+editor opens; press **Save** and it is stored. Nothing is asked for, so there is
+nothing in the page to find or defeat.
 
-That is safe because it was never the prompt that authorised anything. A canonical
-write is decided by **Row Level Security, in the database**:
+Two separate claims, which are easy to conflate and are both asserted in the tests:
 
-| Where it happens | What it does |
+**The database is closed.** Row Level Security is unchanged. An anonymous write with
+the publishable key is refused, exactly as before — `verify-write-protection.mjs`
+performs that write and requires the `401`. The browser makes no direct write at all,
+which the same suite requires by recording every attempt.
+
+**The endpoint is the trust boundary.** Anything that can reach `/api/content` can
+store a document. That is the unavoidable consequence of "no sign-in UI": a browser
+that can write without authenticating cannot be distinguished from anyone else. It is
+hardened accordingly —
+
+| Control | What it does |
 | --- | --- |
-| `saveRemoteState` | Refuses to **send** a write from a browser holding no session — so no unauthorised request is made at all |
-| Row Level Security | Decides whether the write it is sent is accepted |
+| `ALLOWED_ORIGIN` | A browser cannot forge `Origin`, so this stops another site driving the endpoint through a visitor. Off by default; a wrong guess would break the site rather than protect it. |
+| `CONTENT_WRITE_TOKEN` | An extra shared secret in `x-content-write-token`, for a deployment behind Vercel Firewall or a proxy that injects a header the public cannot set. |
+| Rate limiting | 30 writes a minute per address, per instance. Bounds a runaway loop. |
+| Validation | Method, size (2 MB), JSON, and document shape are all checked before anything reaches Supabase. |
+| Failure honesty | A misconfigured deployment answers `503` and names the missing variable. A refused write is reported as a refusal, never as a save. |
 
-The consequence, stated plainly: **on a browser the database does not recognise, a
-save does not reach it.** The edit still stands in that tab, and the panel says
-exactly this — that nothing was sent, that other visitors will not see the change,
-and that the change is being held rather than discarded. It never says "saved". A
-write that is held is written out if that browser ever holds a session the database
-accepts.
-
-So removing the prompt did not remove the check, and the tests prove both halves: a
-session-less browser sends nothing, and the identical flow on an accepted browser
-does put the write on the wire.
+If you need stronger than that, the answer is to put something in front of the
+endpoint — Vercel Deployment Protection or Firewall — rather than to change this code.
 
 `grep` the built `dist/assets/*.js` for a service-role key, a secret, or an
-administrator address and you will find none of them. A visitor who copies the
-publishable key out of the bundle still gets read-only access, because RLS decides
-what it can do.
+administrator address and you find none of them. The suite asserts it on every run.
 
-The SQL that connects an account to `is_admin()` is shown in
-**⋮ → Edit site content → Editing security**, so nobody has to guess it. The
-browser cannot change it, by design.
+The SQL that records who last saved is shown in
+**⋮ → Edit site content → Editing security**, so nobody has to guess it.
 
 ### Numbering and letters are automatic
 
@@ -244,6 +272,27 @@ The original experiments and student remain the seed data, so a first-time
 visitor sees the full original site until the first save is published.
 
 ### Configuration
+
+A save needs the server configured. These are **Vercel environment variables**
+(Project → Settings → Environment Variables), and they are **not** `VITE_` prefixed —
+that prefix is what would put them in the browser bundle:
+
+| Variable | Required | What it is |
+| --- | --- | --- |
+| `SUPABASE_URL` | **yes** | Project URL. |
+| `SUPABASE_SERVICE_ROLE_KEY` | **yes** | The service-role key. Bypasses RLS; server-side only. |
+| `ALLOWED_ORIGIN` | recommended | Exact origin allowed to POST, e.g. `https://yoursite.vercel.app`. |
+| `CONTENT_WRITE_TOKEN` | optional | Extra shared secret in `x-content-write-token`. |
+
+A missing required variable makes the endpoint answer **503** and the site say so
+plainly — it never pretends to have saved. Nothing else is needed: no `vercel.json`,
+no framework change, no build setting. Vercel serves `api/*.js` as serverless
+functions automatically, and the project builds with `npm run build` as before.
+
+For local development, put the same values in `.env` (git-ignored). Vite reads
+un-prefixed variables on the server only.
+
+The frontend needs two `VITE_` variables, unchanged:
 
 `.env` (git-ignored; copy `.env.example`):
 
@@ -277,22 +326,24 @@ Anonymous uploads to that bucket are refused (verified: `403`, storage RLS).
 Videos are **not** uploaded — the Free plan caps a single file at 50 MB. Use
 YouTube links instead.
 
-### Two schema checks worth running once
+### One schema check worth running once
 
-Run these in the Supabase SQL Editor — they are also shown in
+Run this in the Supabase SQL Editor — it is also shown in
 **⋮ → Edit site content → Editing security**:
 
 ```sql
--- Expect: t — is_admin() must recognise the signed-in account.
-select public.is_admin() is_admin, 'palaganiaravind@gmail.com'::text signed_in_as;
-
--- Optional: records who last saved. The app retries without it if absent.
+-- Optional, but recommended: records who last saved.
+-- The server fills this in, so the column is all that is needed.
+-- If it is absent the save still works - the server retries without it.
 alter table public.site_content add column if not exists updated_by text;
 ```
 
-`is_admin()` is the one that matters. If it does not list the account behind the
-session, that browser's writes are refused by RLS — and the app reports that plainly
-rather than failing silently, or worse, appearing to have saved.
+Nothing else needs running. There is no admin account to register and no
+`is_admin()` to satisfy, because the browser does not authenticate: the serverless
+function performs the write with the service-role key, which RLS does not apply to.
+
+The anonymous **read** policy on `site_content` should stay as it is — it is what
+lets every visitor see the catalogue without credentials.
 
 ### Where the code lives
 
@@ -306,7 +357,16 @@ src/components/dev/    the panel, the three editors, confirm dialog, form fields
 src/lib/youtube.js     URL parsing and placeholder-URL detection
 src/lib/imageResize.js browser-side downscaling before storage
 src/styles/dev.css     built entirely from the existing design tokens
+
+server/contentWrite.js THE write rules: what is allowed, and the Supabase call.
+                        Server-side only. Nothing under src/ may import it.
+api/content.js         Vercel function wrapping that handler for production
+vite.config.js         mounts the same handler at /api/content in development
 ```
+
+The handler is written once. `api/content.js` adapts it for Vercel and the Vite
+plugin adapts it for `npm run dev`, so what the test suites exercise locally is the
+code that runs in production rather than a lookalike of it.
 
 The seven existing consumers of experiment data now read from the store instead
 of the frozen constant. Their rendering logic is unchanged — the store returns
@@ -339,7 +399,8 @@ node work/verify-contextual-editing.mjs     # 140 - the menus, and what is not t
 node work/verify-editing.mjs                #  80 - student, site, no-auth, restore
 node work/verify-site-editing.mjs           #  44 - site content end to end
 node work/verify-experiment-management.mjs  #  59 - the + ADD flow, item by item
-node work/verify-write-protection.mjs       #  42 - no auth at all, and the write is protected
+node work/verify-write-protection.mjs       #  48 - no auth at all; the write is server-side
+node work/verify-write-endpoint.mjs         #  23 - the real write handler, no browser needed
 node work/verify-datasets-add-code.mjs      # 135 - datasets, playground, upload path
 node work/verify-part-videos.mjs            #  63 - per-part video, end to end
 node work/verify-storage-rls.mjs            #  40 - what the app requests of Storage
@@ -349,7 +410,7 @@ node work/a11y.mjs                          # axe-core, WCAG 2.1 A + AA
 node work/verify-migration-behaviour.mjs    #  37 - the one-time migration
 ```
 
-**1,126 checks pass, 0 failures**, and no WCAG 2.1 A/AA violations. Every suite
+**1,170 checks pass, 0 failures**, and no WCAG 2.1 A/AA violations. Every suite
 prints the escape guard — `ESCAPES: []` — which is the harness refusing anything
 that tried to reach the real project.
 
@@ -358,12 +419,21 @@ It asserts against the document the database is being asked to hold rather than
 against the screen, because the failure it guards against is a record appearing
 before Save and the screen is only a symptom of that.
 
-`work/verify-write-protection.mjs` exists because removing every prompt is exactly
-the change that has to be proved safe. Removing a prompt does not remove a check, so
-it proves the check is Row Level Security: on a browser holding no session, a save
-puts nothing on the wire at all; on one the database accepts, the identical flow
-does store. Both halves are asserted, on the same interface, because that is what
-shows the prompt was never the thing doing the protecting.
+Two suites cover the write path, at different levels on purpose.
+
+`work/verify-write-endpoint.mjs` runs `server/contentWrite.js` — the real handler,
+the one that ships — with an injected `fetch` instead of a network. It proves the
+decision-making: a valid document is stored with the service key, a foreign origin
+is refused, a missing deployment answers 503 rather than pretending, an oversized or
+malformed body is refused, a burst is rate limited, a table without `updated_by` still
+saves, and **the service key never appears in a response**.
+
+`work/verify-write-protection.mjs` proves the browser side, in a real browser. That a
+save reaches the server and is reported as saved only after the server confirms it;
+that a refused write is never dressed up as a success; that the browser makes **no
+direct write to the database at all**; and that an anonymous write with the
+publishable key taken off the wire is refused with `401` and `row-level security`.
+The bundle scan runs here too, so a service key in `dist` fails the suite.
 
 `work/verify-manual.mjs` is the fifteen-point checklist from the brief as something
 you can just run, ending in `ESCAPES: []`.

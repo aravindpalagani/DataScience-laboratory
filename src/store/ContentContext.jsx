@@ -27,8 +27,7 @@ import {
 } from './remoteStore.js'
 
 import { useToast } from './toast.jsx'
-import { supabase } from '../lib/supabase.js'
-import { getAdminSession, remoteReady } from '../lib/adminAuth.js'
+import { isSupabaseConfigured, supabase } from '../lib/supabase.js'
 import { searchExperiments } from '../data/experiments.js'
 
 /**
@@ -51,11 +50,10 @@ export function ContentProvider({ children }) {
 
   /* remote + auth */
   const [sync, setSync] = useState({
-    ready: !remoteReady,
+    ready: !isSupabaseConfigured,
     error: null,
     updatedAt: null,
   })
-  const [session, setSession] = useState(null)
   const [migrationPending, setMigrationPending] = useState(needsMigration)
 
   /*
@@ -66,30 +64,13 @@ export function ContentProvider({ children }) {
   const stateRef = useRef(state)
   /* Serialises writes so two quick saves cannot race and lose one. */
   const saveChain = useRef(Promise.resolve())
-  /*
-   * The last document whose write was refused for want of a session.
-   *
-   * What it is for.
-   *
-   * The interface never asks for anything, so a save made on a browser with no
-   * session is not sent at all - which is correct, and is reported plainly rather
-   * than dressed up as a success. But "not sent" is not the same as "worthless",
-   * so the newest document is also held here. If that browser ever does hold a
-   * session the database will accept, the flush below writes the current content
-   * out instead of the work being lost.
-   *
-   * Only the newest document is kept. Earlier ones are superseded by it, so there
-   * is nothing to replay and no risk of restoring stale content over newer edits.
-   */
-  const deferredWrite = useRef(null)
-
   useEffect(() => {
     stateRef.current = state
   }, [state])
 
   /* ---------------------------------------------- initial remote fetch */
   useEffect(() => {
-    if (!remoteReady) return undefined
+    if (!isSupabaseConfigured) return undefined
     let cancelled = false
 
     ;(async () => {
@@ -115,19 +96,6 @@ export function ContentProvider({ children }) {
     }
   }, [])
 
-  /* ---------------------------------------------- admin session tracking */
-  useEffect(() => {
-    if (!remoteReady) return undefined
-
-    getAdminSession().then((current) => setSession(current))
-
-    const { data: subscription } = supabase.auth.onAuthStateChange((_event, next) => {
-      setSession(next)
-    })
-
-    return () => subscription?.unsubscribe?.()
-  }, [])
-
   /* ---------------------------------------------- persistence */
   /**
    * Writes to the database, reporting success.
@@ -146,29 +114,17 @@ export function ContentProvider({ children }) {
 
         if (!result.ok) {
           /*
-           * A write that was never sent - because this browser holds no session
-           * that Row Level Security accepts - is not a failure of the edit. The
-           * editor did its job; the database simply was not asked.
+           * Every failure is reported and none is retried.
            *
-           * It is still reported, plainly, because an edit that is only in this
-           * tab must not look like one that reached every visitor. And it is held,
-           * so that if this browser ever does hold an accepted session the newest
-           * document is written out instead of the work being lost.
-           *
-           * Anything else - an RLS refusal, a network error, a bad payload - is a
-           * real failure: reported, and deliberately NOT held for a retry, because
-           * retrying it would either fail identically or overwrite whatever
-           * happened in between.
+           * The write now goes to a server-side endpoint, so there is no state the
+           * browser can be in that would make the same call succeed later for a
+           * reason worth waiting for. Retrying would either fail identically or, on
+           * a payload the server rejected, overwrite whatever happened in between.
+           * So the outcome is stated and the local state is left as it is.
            */
-          if (result.reason === 'no-session') {
-            deferredWrite.current = { state: nextState, message: successMessage || null }
-          }
           toast.error(`Failed to save: ${result.message}`)
           return { ok: false, message: result.message, reason: result.reason ?? null }
         }
-
-        /* The write landed, so there is nothing left waiting. */
-        deferredWrite.current = null
 
         if (successMessage) toast.success(successMessage)
         setSync((current) => ({ ...current, updatedAt: new Date().toISOString() }))
@@ -283,35 +239,6 @@ export function ContentProvider({ children }) {
     [requestEdit],
   )
 
-  /* ---------------------------------------------- deferred write flush */
-  /*
-   * Completes a write that was never sent because there was no session.
-   *
-   * Runs on the transition to a session the database accepts, which is the one
-   * moment the condition can change. By then stateRef.current holds the newest
-   * document - the deferred snapshot is only a fallback for the case where the
-   * effect fires before any further edit - so what lands in the database is the
-   * current content and never an older version of it.
-   *
-   * This is the same saveRemoteState call every other save makes, so it is
-   * authorised by exactly the same RLS check. It grants no access, adds no
-   * bypass, and cannot run without a session: the guard below returns early if
-   * there is no user, which is why a visitor can never trigger a write this way.
-   */
-  useEffect(() => {
-    if (!session?.user) return
-    if (!deferredWrite.current) return
-
-    const pending = deferredWrite.current
-    deferredWrite.current = null
-
-    persist(stateRef.current, pending.message).then((result) => {
-      if (result.ok) {
-        toast.success('Saved. The change that was waiting to be stored has now been stored.')
-      }
-    })
-  }, [session?.user, persist, toast])
-
   /* ---------------------------------------------- one-time migration */
   const runMigration = useCallback(async () => {
     const result = await migrateLocalToRemote()
@@ -331,7 +258,6 @@ export function ContentProvider({ children }) {
 
   const getExperimentById = useCallback((id) => selectExperimentById(state, id), [state])
 
-  const isAdmin = Boolean(session?.user)
 
   /* ----------------------------- actions ----------------------------- */
 
@@ -454,10 +380,8 @@ export function ContentProvider({ children }) {
       requestExperimentsManager,
 
       /* supabase */
-      supabaseReady: remoteReady,
+      supabaseReady: isSupabaseConfigured,
       sync,
-      session,
-      isAdmin,
       migrationPending,
       runMigration,
 
@@ -481,8 +405,6 @@ export function ContentProvider({ children }) {
       clearEditRequest,
       requestExperimentsManager,
       sync,
-      session,
-      isAdmin,
       migrationPending,
       runMigration,
       status,

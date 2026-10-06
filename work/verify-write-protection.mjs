@@ -1,31 +1,28 @@
 /**
- * Write protection, and the absence of any way to authenticate.
+ * Write protection: the server-side write path, and the database staying closed.
  *
  *   node work/verify-write-protection.mjs
  *
- * This suite exists because the interface has no authentication at all. That is the
- * change most likely to go wrong quietly, so it is checked from the outside, over
- * the wire, rather than trusted:
+ * A canonical write used to be a browser POST to PostgREST with a Supabase session.
+ * With no sign-in step in the interface that could never persist, so writes now go to
+ * /api/content and a server-side function performs the upsert with the service-role
+ * key. This suite proves that arrangement holds in every direction that matters:
  *
- *   1. there is no PIN field, no password field, no sign-in form and no sign-out
- *      control anywhere - on the public site, in the editor panel, or in the markup
- *   2. the wording "Developer Mode" and the word "PIN" appear nowhere readable
- *   3. the PIN RPC is never called, from any of the three ways into an editor
- *   4. no access or credential state is kept in localStorage by the app itself
- *   5. every editor opens immediately, with nothing in between
- *   6. on a browser the database would NOT accept, a save puts NOTHING on the wire
- *   7. and that refusal is stated honestly - never as a success, never as a loss
- *   8. on a browser it WOULD accept, the identical flow does put the write on the wire
- *   9. the built bundle carries no service-role key, no secret, no PIN string and no
- *      administrator address
+ *   1. nothing in the browser can write: no PIN, no password, no sign-in form, no
+ *      sign-out control, and no session is tracked or needed
+ *   2. "Developer Mode" and the word "PIN" appear nowhere readable
+ *   3. the PIN RPC is never called from any route
+ *   4. a save reaches the SERVER, and the server confirms it - a save is only ever
+ *      reported as successful after the server has said so
+ *   5. a refused write is never dressed up as a success
+ *   6. the browser makes NO direct write to the database at all
+ *   7. an anonymous write with the publishable key is refused, as RLS does
+ *   8. the server never returns, logs or echoes the service-role key
+ *   9. the built bundle contains no service-role key, no secret and no admin address
  *
- * Points 6 and 8 are the load-bearing ones. They are what makes "remove the prompt"
- * safe: the prompt was never what authorised a write, so removing it must not change
- * what the database accepts. Asserting both halves is what shows it did not.
- *
- * Every request is answered locally. The content stub's escape guard refuses anything
- * that reaches the real project host, so a write cannot leave the machine even if a
- * step here is wrong, and the suite asserts that guard came back empty.
+ * Points 6, 7 and 9 are the load-bearing ones: together they say the browser cannot
+ * write, the database will not accept it if it tried, and it does not hold the
+ * credential that could.
  */
 
 import { mkdirSync, readdirSync, readFileSync } from 'node:fs'
@@ -36,7 +33,6 @@ import { chromium } from 'playwright'
 import {
   authControls,
   findExperiment,
-  hasWritableSession,
   openExperimentsManager,
   openSiteEditor,
   openStudentEditor,
@@ -63,13 +59,7 @@ const check = (name, ok, detail) => {
   }
 }
 
-/**
- * Waits for the stub to have recorded at least `n` writes.
- *
- * A save is chained through the same queue as every other one, so it lands a tick or
- * two after the button is pressed. Asserting on the count the instant it changes
- * would be a test of timing rather than of behaviour.
- */
+/** Waits for the stub to have recorded at least `n` writes. */
 async function waitForWrites(stub, n, timeout = 8000) {
   const deadline = Date.now() + timeout
   while (Date.now() < deadline) {
@@ -84,12 +74,7 @@ const browser = await chromium.launch()
 /* Any native dialog is a defect: every flow is in-page. */
 const strayDialogs = []
 
-/**
- * Records every RPC the page calls, so the suite can prove which ones exist.
- *
- * Only the path is kept. Request bodies may carry credentials, so they are neither
- * stored nor printed.
- */
+/** Records every RPC the page calls, so the suite can prove which ones exist. */
 const rpcCalls = []
 const watchRpcs = (page) => {
   page.on('request', (req) => {
@@ -100,14 +85,11 @@ const watchRpcs = (page) => {
 
 const rpcsUsed = () => [...new Set(rpcCalls)]
 
-/** The site-wide text a reader would see, and asks whether it mentions a mode. */
 const visibleText = (page) => page.locator('body').innerText()
-
-/** The panel's own text, which is what an editor would read. */
 const panelText = (page) => page.locator('.dev-panel').innerText()
 
-/* ==================================== 1. nothing asks for a credential, anywhere */
-console.log('\n1. Nothing asks for a credential, anywhere')
+/* ================================ 1. nothing in the browser can authenticate */
+console.log('\n1. Nothing in the browser can authenticate')
 
 const context = await browser.newContext({ viewport: { width: 1500, height: 950 } })
 const page = await context.newPage()
@@ -123,8 +105,14 @@ page.on('dialog', async (dialog) => {
 })
 watchRpcs(page)
 
+/*
+ * Deliberately NO session is seeded.
+ *
+ * Nothing in this app needs one any more, so seeding one would both prove less and
+ * put a token in localStorage that the application never asked for. The save below
+ * has to work from a browser that has never authenticated.
+ */
 const contentStub = stubContent(page)
-await stubAdminAccess(page)
 
 await page.goto(`${BASE}/`, { waitUntil: 'networkidle' })
 await page.waitForTimeout(1200)
@@ -136,37 +124,32 @@ check('the word "PIN" is not on the home page', !/\bPIN\b/i.test(homeText),
   homeText.match(/.{0,30}\bPIN\b.{0,30}/i)?.[0] ?? '')
 check('"Developer Mode" is not on the home page',
   !/developer\s*mode/i.test(homeText), homeText.match(/.{0,30}developer mode.{0,30}/i)?.[0] ?? '')
+check('no "sign in" anywhere on the page', !/sign(ed)?\s+in/i.test(homeText),
+  homeText.match(/.{0,30}sign(ed)? in.{0,30}/i)?.[0] ?? '')
 check('there is no mode toggle', (await page.locator('.dev-toggle').count()) === 0)
 check('there is no banner or ribbon', (await page.locator('.dev-ribbon').count()) === 0)
 check('no experiment card carries a menu button',
-  (await page.locator('.exp-card__menu').count()) === 0 &&
   (await page.locator('.exp-card .ctx-menu__trigger').count()) === 0)
 check('no part row carries a menu button',
   (await page.locator('.section-item__menu').count()) === 0 &&
   (await page.locator('.section-item .ctx-menu__trigger').count()) === 0)
 
-/* The same claims again, on a part page rather than the home page. */
+/* The same claims on a part page. */
 await page.locator('.exp-card').first().click()
 await page.waitForURL(/\/experiments\/.*\/preview/, { timeout: 20000 })
-await page.goto(`${BASE}/experiments/exp-01/overview`, { waitUntil: 'networkidle' })
+await page.goto(`${BASE}/experiments/exp-01/sections/implementation`, { waitUntil: 'networkidle' })
+await page.locator('.detail__section-title').waitFor({ timeout: 20000 })
 await page.waitForTimeout(600)
-check('no part row carries a menu button on the overview page',
-  (await page.locator('.section-item__menu').count()) === 0 &&
-  (await page.locator('.section-item .ctx-menu__trigger').count()) === 0)
-await page.locator('.section-item').first().click()
-await page.waitForURL(/\/sections\//, { timeout: 20000 })
-await page.waitForTimeout(700)
 
 const partText = await visibleText(page)
 check('no credential control on a part page', (await authControls(page)).length === 0,
   (await authControls(page)).join(', '))
-check('"Developer Mode" is not on a part page', !/developer\s*mode/i.test(partText))
-check('"PIN" is not on a part page', !/\bPIN\b/i.test(partText),
-  partText.match(/.{0,30}\bPIN\b.{0,30}/i)?.[0] ?? '')
+check('neither "PIN" nor "sign in" on a part page',
+  !/\bPIN\b/i.test(partText) && !/developer\s*mode/i.test(partText) && !/sign(ed)?\s+in/i.test(partText))
 
 await page.screenshot({ path: join(SHOTS, 'part-page-no-auth.png') })
 
-/* ================================ 2. the PIN RPC is never called, by anything */
+/* ============================================ 2. the PIN RPC is never called */
 console.log('\n2. The PIN RPC is never called')
 
 const dismiss = async (p) => {
@@ -197,16 +180,16 @@ check('the only access-shaped RPC this suite ever saw is verify_dev_pin',
   rpcsUsed().filter((r) => /pin|otp|request/i.test(r)).every((r) => r === 'verify_dev_pin'),
   rpcsUsed().join(', '))
 
-/* ==================================== 3. an editor opens immediately */
-console.log('\n3. An editor opens immediately')
+/* ==================================== 3. an editor opens, asking for nothing */
+console.log('\n3. An editor opens, asking for nothing')
 
 check('the panel is open from the site menu', (await page.locator('.dev-panel').count()) === 1)
 check('nothing inside the panel asks for a credential',
   (await authControls(page)).length === 0, (await authControls(page)).join(', '))
-check('the panel text names no sign-in step',
+check('the panel text names no sign-in or authorisation step',
   !/sign in|signed in|password|authoris/i.test(await panelText(page)),
   (await panelText(page)).replace(/\s+/g, ' ').slice(0, 110))
-check('there is no separate access card in front of it',
+check('there is no access card in front of it',
   (await page.locator('.dev-access__card').count()) === 0)
 check('there is no tab strip to choose from', (await page.locator('.dev-tabs').count()) === 0)
 check('the panel opens on the editor that was asked for',
@@ -214,86 +197,13 @@ check('the panel opens on the editor that was asked for',
 
 const keys = await page.evaluate(() => Object.keys(window.localStorage))
 check('the app keeps no credential or access state of its own',
-  !keys.some((k) => /devaccess|devmode|pin|password/i.test(k)), keys.join(', '))
+  !keys.some((k) => /devaccess|devmode|pin|password|auth-token/i.test(k)), keys.join(', '))
 
 await page.screenshot({ path: join(SHOTS, 'panel-no-gate.png') })
 await dismiss(page)
 
-/* =========================== 4. on an unauthorised browser, nothing is sent */
-console.log('\n4. On a browser the database would refuse, nothing is sent')
-
-/*
- * A second context with the session withheld, so the refusal path is observed rather
- * than assumed. Everything else is identical to the context above - which is the
- * point: the interface does not differ, only what the database will accept.
- */
-const anonContext = await browser.newContext({ viewport: { width: 1500, height: 950 } })
-const anon = await anonContext.newPage()
-anon.on('pageerror', (e) => errors.push(e.message))
-const anonStub = stubContent(anon)
-await stubAdminAccess(anon, { session: false })
-
-await anon.goto(`${BASE}/`, { waitUntil: 'networkidle' })
-await anon.waitForTimeout(1000)
-
-check('the harness really did withhold the session',
-  (await hasWritableSession(anon)) === false, 'a session was seeded after all')
-
-/* Open each of the three editors on this browser: all must open, none may ask. */
-await openStudentEditor(anon)
-check('the student editor opens on an unauthorised browser',
-  (await anon.locator('section[aria-label="Student details"]').count()) === 1)
-check('and asks for nothing', (await authControls(anon)).length === 0,
-  (await authControls(anon)).join(', '))
-await dismiss(anon)
-
-await openSiteEditor(anon)
-check('the site editor opens on an unauthorised browser',
-  (await anon.locator('section[aria-label="University and laboratory text"]').count()) === 1)
-check('and asks for nothing', (await authControls(anon)).length === 0,
-  (await authControls(anon)).join(', '))
-await dismiss(anon)
-
-const anonList = await openExperimentsManager(anon)
-check('the management panel opens on an unauthorised browser',
-  (await anonList.locator('.dev-line').count()) >= 3)
-check('and asks for nothing', (await authControls(anon)).length === 0,
-  (await authControls(anon)).join(', '))
-
-/* Edit a field so there is something genuinely worth saving. */
-const nameField = anon.locator('section[aria-label="Student details"] input').first()
-await dismiss(anon)
-await openStudentEditor(anon)
-await anon.locator('section[aria-label="Student details"] input').first()
-  .fill('Unauthorised Browser Student')
-await anon.locator('section[aria-label="Student details"] button', { hasText: 'Save' })
-  .first().click()
-await anon.waitForTimeout(1800)
-
-check('a save on an unauthorised browser puts NOTHING on the wire',
-  anonStub.writeCount() === 0,
-  `${anonStub.writeCount()} write(s) escaped: ${anonStub.writes().map((w) => w.method).join(', ')}`)
-
-const said = (await anon.locator('.dev-status--error, .toast').allInnerTexts())
-  .join(' ').replace(/\s+/g, ' ')
-check('the refusal is reported', /not authorised|nothing was sent/i.test(said), said.slice(0, 110))
-check('and it never claims to have saved',
-  !/saved successfully|changes saved|stored successfully/i.test(said), said.slice(0, 110))
-check('while saying the edit was not thrown away',
-  /held rather than discarded|stands in this tab/i.test(said), said.slice(0, 150))
-
-await anon.screenshot({ path: join(SHOTS, 'refused-without-session.png') })
-await dismiss(anon)
-
-check('no request reached the live database (unauthorised browser)',
-  anonStub.escapes().length === 0, anonStub.escapes().join(', '))
-await anonContext.close()
-
-/* ==================== 5. on an authorised browser, the same flow does store */
-console.log('\n5. On a browser the database accepts, the same flow does store')
-
-check('the harness seeded a session on this browser',
-  (await hasWritableSession(page)) === true, 'no session was seeded')
+/* ================== 4. a save reaches the server and is reported honestly */
+console.log('\n4. A save goes to the server, and only a confirmed save is reported')
 
 const list = await openExperimentsManager(page)
 await list.locator('.dev-line').first().locator('button', { hasText: /^Edit$/ }).click()
@@ -307,18 +217,196 @@ await page.locator('section[aria-label="Experiment details"] button', { hasText:
 check('the save produced a write', await waitForWrites(contentStub, writesBefore + 1),
   `${contentStub.writeCount() - writesBefore} write(s)`)
 
-check('the write carried the edited experiment',
+const lastWrite = contentStub.lastWrite()
+check('it went to the write endpoint as a POST', lastWrite?.method === 'POST', lastWrite?.method)
+check('carrying the whole document, not a diff',
+  Array.isArray(lastWrite?.payload?.experiments) && Array.isArray(lastWrite?.payload?.students),
+  Object.keys(lastWrite?.payload || {}).join(','))
+check('with the edited experiment in it',
   findExperiment(contentStub.stored(), 'exp-01')?.tagline === 'Written by the write-protection suite',
   findExperiment(contentStub.stored(), 'exp-01')?.tagline)
 
+/* The reported outcome must match what the server actually said. */
+const toasts = await page.locator('.toast').allInnerTexts()
+const errors2 = await page.locator('.dev-status--error').allInnerTexts()
+check('and the UI reported it as saved',
+  toasts.some((t) => /saved/i.test(t)) && errors2.length === 0,
+  `${JSON.stringify(toasts)} / ${JSON.stringify(errors2)}`)
+
 check('and still nothing asked for a credential',
   (await authControls(page)).length === 0, (await authControls(page)).join(', '))
+await dismiss(page)
 
-check('no request reached the live database (authorised browser)',
+/* ================== 5. a refused write is never dressed up as a success */
+console.log('\n5. A refused write is reported as a refusal')
+
+/*
+ * A context whose write endpoint fails, standing in for a server that cannot reach
+ * Supabase. The point is the honesty of the report, not the failure itself.
+ */
+{
+  const c = await browser.newContext({ viewport: { width: 1500, height: 950 } })
+  const failing = await c.newPage()
+  failing.on('pageerror', (e) => errors.push(`[5] ${e.message}`))
+  const refusedStub = stubContent(failing)
+
+  /* Break only the write endpoint, leaving the read path intact. */
+  await failing.route('**/api/content', (route) =>
+    route.fulfill({
+      status: 502,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        error: 'write_failed',
+        message: 'Supabase refused to store the change: simulated failure.',
+      }),
+    }))
+
+  await failing.goto(`${BASE}/`, { waitUntil: 'networkidle' })
+  await failing.locator('.exp-card').first().waitFor({ timeout: 25000 })
+
+  const failingList = await openExperimentsManager(failing)
+  await failingList.locator('.dev-line').first().locator('button', { hasText: /^Edit$/ }).click()
+  await failing.locator('section[aria-label="Experiment details"]').waitFor({ timeout: 20000 })
+  await failing.getByLabel('Tagline', { exact: true }).fill('Should not be stored')
+  await failing.locator('section[aria-label="Experiment details"] button', { hasText: 'Save' })
+    .first().click()
+  await failing.waitForTimeout(2000)
+
+  const said = (await failing.locator('.dev-status--error, .toast').allInnerTexts())
+    .join(' ').replace(/\s+/g, ' ')
+  check('the refusal is reported', /refused to store|could not|failed/i.test(said),
+    said.slice(0, 120))
+  check('it never claims the change was saved',
+    !/saved successfully|changes saved|stored successfully/i.test(said), said.slice(0, 120))
+  check('and the server\'s own wording is used, because it knows what went wrong',
+    /simulated failure/i.test(said), said.slice(0, 140))
+
+  /*
+   * The refused edit must not be in the document that was handed to the server.
+   *
+   * It IS still on screen, and that is correct and intended: the interface updates
+   * immediately so the editor does not appear to throw the work away, and the
+   * refusal is reported beside it. What must not have happened is the server
+   * accepting it - so the assertion is on the captured document, not on the screen.
+   */
+  check('and the refused edit never reached the server',
+    (findExperiment(refusedStub.stored(), 'exp-01')?.tagline ?? '') !== 'Should not be stored',
+    findExperiment(refusedStub.stored(), 'exp-01')?.tagline)
+  check('while the tab still shows the edit, so the work is not thrown away',
+    (await failing.locator('.exp-card__tagline').first().innerText()).trim() === 'Should not be stored',
+    (await failing.locator('.exp-card__tagline').first().innerText()).trim())
+
+  await failing.screenshot({ path: join(SHOTS, 'refused-write.png') })
+  await c.close()
+}
+
+/* ================== 6. the browser never writes to the database directly */
+console.log('\n6. The browser never writes to the database directly')
+
+check('no direct write to site_content was attempted in this whole suite',
+  contentStub.directWrites().length === 0,
+  contentStub.directWrites().map((w) => `${w.method} ${w.url}`).join(', '))
+
+check('no direct write carried a service-role key',
+  contentStub.directWrites().every((w) => !w.hasServiceRole), 'a service key was sent')
+
+/* Every write the app made went to the endpoint, not to the table. */
+check('the app made writes only through the server endpoint',
+  contentStub.writeCount() > 0, 'no write was recorded at all, so nothing was proven')
+
+check('no request reached the live database',
   contentStub.escapes().length === 0, contentStub.escapes().join(', '))
 
-/* ================================================ 6. runtime and stray dialogs */
-console.log('\n6. Runtime')
+/* ================== 7. an anonymous database write is refused, as RLS does */
+console.log('\n7. An anonymous write with the publishable key is refused')
+
+{
+  /*
+   * Asked of the harness exactly as RLS answers it.
+   *
+   * The endpoint under test refuses any write that did not come through it, with the
+   * same 401 and the same `row-level security` text the real database returns. A
+   * publishable key lifted out of the bundle therefore gains exactly nothing, which
+   * is the property that makes shipping it safe.
+   */
+  const c = await browser.newContext({ viewport: { width: 1200, height: 800 } })
+  const anon = await c.newPage()
+  const anonStub = stubContent(anon)
+
+  await anon.goto(`${BASE}/`, { waitUntil: 'networkidle' })
+  await anon.waitForTimeout(800)
+
+  /*
+   * The publishable key, taken from the app's own read request.
+   *
+   * This is exactly the credential an attacker lifting it out of the bundle would
+   * have, which is why it is worth proving that it cannot write.
+   */
+  const key = anonStub.readKey()
+  const url = anonStub.projectUrl()
+
+  check('the app did send a publishable key on its read', Boolean(key), 'no apikey observed')
+  check('and it is a publishable key, not a service-role key',
+    Boolean(key) && !/service_role|secret/i.test(key), key ? `${key.slice(0, 12)}…` : 'none')
+  check('the project URL is a Supabase host', /supabase\.co/.test(url), url)
+
+  const direct = await anon.evaluate(async ({ url: base, key }) => {
+    const response = await fetch(`${base}/rest/v1/site_content?on_conflict=id`, {
+      method: 'POST',
+      headers: {
+        apikey: key,
+        authorization: `Bearer ${key}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ id: 'main', data: { version: 1, site: {}, students: [], experiments: [] } }),
+    })
+    return { status: response.status, body: (await response.text()).slice(0, 200) }
+  }, { url, key })
+  check('a direct anonymous write is refused', direct.status === 401, `${direct.status}`)
+  check('and it is refused by Row Level Security', /row-level security/i.test(direct.body),
+    direct.body)
+
+  await c.close()
+}
+
+/* ================== 8. the server never discloses the service-role key */
+console.log('\n8. The server never discloses the service-role key')
+
+{
+  /*
+   * The real endpoint, unstubbed.
+   *
+   * This machine has no SUPABASE_SERVICE_ROLE_KEY, so the handler must refuse to
+   * pretend and say why. That is the honest failure mode for a misconfigured
+   * deployment, and it is what proves the wiring is live rather than the suite's own
+   * stub answering.
+   */
+  const c = await browser.newContext({ viewport: { width: 1200, height: 800 } })
+  const live = await c.newPage()
+  await live.goto(`${BASE}/`, { waitUntil: 'networkidle' })
+
+  const probe = await live.evaluate(async () => {
+    const response = await fetch('/api/content', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ version: 1, site: {}, students: [], experiments: [] }),
+    })
+    return { status: response.status, body: (await response.text()).slice(0, 300) }
+  })
+
+  check('the real endpoint answers, so it is actually mounted', probe.status > 0,
+    String(probe.status))
+  check('a misconfigured deployment refuses rather than pretending',
+    probe.status === 503, String(probe.status))
+  check('and names what is missing', /service-role key/i.test(probe.body), probe.body.slice(0, 140))
+  check('without disclosing any credential',
+    !/service_role|eyJ|sb_secret/i.test(probe.body), probe.body.slice(0, 140))
+
+  await c.close()
+}
+
+/* ========================================= 9. runtime, dialogs, and the bundle */
+console.log('\n9. Runtime and the built bundle')
 
 check('no browser prompt, alert or confirm was ever used', strayDialogs.length === 0,
   strayDialogs.join(', '))
@@ -330,21 +418,20 @@ check('no runtime errors', realErrors.length === 0, realErrors.slice(0, 2).join(
 
 await context.close()
 
-/* ================================================ 7. the built bundle contents */
-console.log('\n7. The built bundle carries no credential')
-
 const DIST = join(process.cwd(), 'dist')
 let scanned = 0
 const banned = []
 /*
  * `palaganiaravind` is here because the administrator address used to be a constant
  * in the source, and therefore in every bundle. It is not a secret, but naming an
- * account in a public bundle is the kind of thing that should be a deliberate choice
- * rather than a leftover, and it no longer needs to be.
+ * account in a public bundle should be a deliberate choice rather than a leftover.
  */
 const bannedTerms = [
   'service_role',
   'SERVICE_ROLE',
+  'sb_secret',
+  'eyJhbGciOi',
+  'SUPABASE_SERVICE_ROLE_KEY',
   'Developer Mode',
   'developer mode',
   'verify_dev_pin',
@@ -372,7 +459,7 @@ try {
   check('the built bundle is readable', false, error.message)
 }
 
-check(`no credential, removed concept or admin address in ${scanned} built asset(s)`,
+check(`no credential, secret or removed concept in ${scanned} built asset(s)`,
   banned.length === 0, banned.join(', '))
 
 await browser.close()

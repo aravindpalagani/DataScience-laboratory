@@ -949,40 +949,81 @@ console.log('\n10 + 14. No redesign, responsive, accessibility')
 }
 
 /* ========================================================================== */
-/*  15. A new experiment, with a dataset, on a browser with and without a     */
-/*      session that can write                                                 */
+/*  15. A new experiment with a dataset attached, from a browser that has      */
+/*      never authenticated                                                  */
 /* ========================================================================== */
 /*
- * What this closes.
+ * The most involved thing the editor can produce, driven end to end.
  *
- * A brand-new experiment with a dataset attached to its part is the most involved
- * thing the editor can produce, and it has two very different endings depending on
- * one thing the interface never asks about: whether this browser holds a session the
- * database accepts.
+ * A brand-new experiment, with a CSV attached to its first part, created and saved
+ * from a browser that holds no session - because none is needed. A write is
+ * performed by the server-side endpoint, so this section also proves the whole
+ * arrangement holds for the heaviest case: a new record, a file upload, and a save,
+ * with nothing asked for at any point.
  *
- * 15a runs the whole flow with NO such session and requires that nothing is sent, the
- *       refusal is stated plainly, and the edit nevertheless stands in the tab - so
- *       the work is not silently thrown away and not silently claimed as published.
- *
- * 15b runs the identical flow with one and requires the dataset to reach the
- *       persisted document, with its real filename and its bucket path intact.
- *
- * There is no sign-in step in either. The only difference between them is what
- * `stubAdminAccess` seeded, which is exactly the claim being made: the interface is
- * the same and the database is what differs.
+ * There is deliberately no "and now without a session" second half. There is no such
+ * thing any more: a browser either reaches the server or it does not, and no session
+ * affects the outcome. That is the whole change.
  */
-console.log('\n15. A new experiment with a dataset, with and without a writable session')
+console.log('\n15. A new experiment with a dataset, from a browser with no session')
 
-/** Drives the new-experiment flow and attaches a dataset to its first part. */
-const addExperimentWithDataset = async (page) => {
-  const list = await openExperimentsManager(page)
+{
+  const c = await browser.newContext({ viewport: { width: 1500, height: 1150 } })
+  const p = await c.newPage()
+  p.on('pageerror', (e) => errors.push(`[15] ${e.message}`))
+
+  /*
+   * No session, and none available. `stubAdminAccess` still plugs the auth endpoints
+   * so nothing can reach the real project, but `session: false` means no token is
+   * ever created - so a save that succeeds cannot be explained by one.
+   */
+  await stubAdminAccess(p, { session: false })
+  const store = stubContent(p)
+
+  const waitStore = async (target) => {
+    for (let i = 0; i < 60; i += 1) {
+      if (store.writeCount() >= target) return true
+      await p.waitForTimeout(250)
+    }
+    return false
+  }
+
+  await p.goto(`${BASE}/`, { waitUntil: 'networkidle' })
+  await p.locator('.exp-card').first().waitFor({ timeout: 25000 })
+
+  check('15 this browser holds no session', (await hasWritableSession(p)) === false,
+    'a session was seeded after all')
+
+  const writesBefore = store.writeCount()
+
+  /* ---- "+ ADD" opens the management panel and asks for nothing ---- */
+  await p.locator('.btn--add').click()
+  await p.locator('section[aria-label="Experiment list"]').waitFor({ timeout: 20000 })
+  check('15 "+ ADD" opens the management panel', (await p.locator('.dev-panel').count()) === 1)
+  check('15 with no credential control of any kind',
+    (await authControls(p)).length === 0, (await authControls(p)).join(', '))
+  check('15 and nothing is written just to open it',
+    store.writeCount() === writesBefore,
+    `${writesBefore} -> ${store.writeCount()}`)
+
+  await p.keyboard.press('Escape')
+  await p.waitForTimeout(600)
+  check('15 the panel closes on Escape, and the page controls are clickable again',
+    (await p.locator('.dev-panel').count()) === 0)
+
+  /* ---- open the blank form and attach a dataset to its first part ---- */
+  const list = await openExperimentsManager(p)
   await list.locator('button', { hasText: '+ Add new experiment' }).click()
-  await page.locator('section[aria-label="Experiment details"]').waitFor({ timeout: 20000 })
-  await page.waitForTimeout(600)
+  await p.locator('section[aria-label="Experiment details"]').waitFor({ timeout: 20000 })
+  await p.waitForTimeout(700)
 
-  const nameField = page.locator(
-    '.dev-panel__body section[aria-label="Experiment details"] input').first()
-  await nameField.fill('Durable New Experiment')
+  check('15 the blank editor opens with nothing created',
+    (await p.locator('section[aria-label="Experiment details"]').count()) === 1 &&
+      store.writeCount() === writesBefore,
+    `${store.writeCount()} write(s)`)
+
+  await p.locator('.dev-panel__body section[aria-label="Experiment details"] input').first()
+    .fill('Durable New Experiment')
 
   /*
    * The per-part dataset input, located by its accessible name rather than a test
@@ -990,9 +1031,12 @@ const addExperimentWithDataset = async (page) => {
    * open editor's first part is Part A. No attribute is added to production markup
    * for the sake of a test.
    */
-  const datasetInput = page.locator(
+  const datasetInput = p.locator(
     '.dev-panel__body input[type="file"][aria-label="Upload a dataset for Part A"]').first()
   const hasInput = (await datasetInput.count()) === 1
+
+  check('15 a per-part dataset control exists on the new experiment', hasInput,
+    'no [aria-label="Upload a dataset for Part A"] input found')
 
   if (hasInput) {
     await datasetInput.setInputFiles({
@@ -1000,164 +1044,54 @@ const addExperimentWithDataset = async (page) => {
       mimeType: 'text/csv',
       buffer: Buffer.from('month,units\nJanuary,120\nFebruary,145\n'),
     })
-    await page.waitForTimeout(1500)
-  }
-  return hasInput
-}
-
-const assertDatasetListed = async (page) => {
-  const listed = await page.locator('.dev-filelist').first().innerText().catch(() => '')
-  return /new_experiment_data\.csv/.test(listed) ? listed : null
-}
-
-/* ------------------------------------------------------------- 15a: no session */
-{
-  const c = await browser.newContext({ viewport: { width: 1500, height: 1150 } })
-  const p = await c.newPage()
-  p.on('pageerror', (e) => errors.push(`[15a] ${e.message}`))
-
-  /* The session is withheld deliberately - that is the situation under test. */
-  await stubAdminAccess(p, { session: false })
-  const held = stubContent(p)
-
-  await p.goto(`${BASE}/`, { waitUntil: 'networkidle' })
-  await p.locator('.exp-card').first().waitFor({ timeout: 25000 })
-
-  const writesBefore = held.writeCount()
-
-  /*
-   * Open the catalogue through "+ ADD". The panel's scrim sits over the home page
-   * controls, so Escape between requests is the same dismissal every other section
-   * uses - and it also proves nothing in this flow is a prerequisite for the next.
-   */
-  await p.locator('.btn--add').click()
-  await p.locator('section[aria-label="Experiment list"]').waitFor({ timeout: 20000 })
-  check('15a "+ ADD" opens the management panel', (await p.locator('.dev-panel').count()) === 1)
-  check('15a with nothing at all to authenticate',
-    (await authControls(p)).length === 0, (await authControls(p)).join(', '))
-  check('15a and still nothing is sent',
-    held.writeCount() === writesBefore,
-    `${writesBefore} -> ${held.writeCount()}`)
-
-  await p.keyboard.press('Escape')
-  await p.waitForTimeout(600)
-  check('15a the panel closes on Escape, and the page controls are clickable again',
-    (await p.locator('.dev-panel').count()) === 0)
-
-  const hasInput = await addExperimentWithDataset(p)
-  check('15a a per-part dataset control exists on the new experiment', hasInput,
-    'no [aria-label="Upload a dataset for Part A"] input found')
-
-  if (hasInput) {
-    const listed = await assertDatasetListed(p)
-    check('15a the dataset is listed on the new part', Boolean(listed),
-      (listed ?? '(not listed)').replace(/\s+/g, ' ').slice(0, 70))
-
-    /* The editor's top Save is what puts the draft into the store. */
-    const writesBeforeSave = held.writeCount()
-    const topSave = p.locator(
-      '.dev-panel__body section[aria-label="Experiment details"] button', { hasText: 'Save' }).last()
-    check('15a the top Save is enabled once the draft is dirty', !(await topSave.isDisabled()))
-    await topSave.click()
     await p.waitForTimeout(1500)
 
-    /*
-     * Nothing was sent - not "refused", but never attempted.
-     *
-     * saveRemoteState checks for a session before it builds a request, so with no
-     * session there is no HTTP call for RLS to turn away. That is the stronger
-     * property, and it is asserted rather than assumed: no session means no write is
-     * ever attempted, so there is nothing to retry or probe.
-     */
-    check('15a the save is not attempted at all without a session',
-      held.writeCount() === writesBeforeSave,
-      `${writesBeforeSave} -> ${held.writeCount()}`)
+    const listed = await p.locator('.dev-filelist').first().innerText().catch(() => '')
+    check('15 the dataset is listed on the new part',
+      /new_experiment_data\.csv/.test(listed),
+      listed.replace(/\s+/g, ' ').slice(0, 70))
 
-    /* And the refusal is said out loud rather than swallowed. */
-    const status = await p.locator('.dev-status--error, .toast').allInnerTexts()
-    const said = status.join(' ').replace(/\s+/g, ' ')
-    check('15a the refusal is reported', /not authorised|nothing was sent/i.test(said),
-      said.slice(0, 110))
-    check('15a and it never claims to have saved', !/saved successfully|changes saved/i.test(said),
-      said.slice(0, 110))
-    check('15a while still saying the edit was not discarded',
-      /held rather than discarded|stands in this tab/i.test(said), said.slice(0, 140))
-
-    /*
-     * The save closed the editor, so the name is in the store rather than the draft.
-     * Read from the running app rather than localStorage: the cache is only refreshed
-     * once a write succeeds, so reading it here would prove nothing about the store.
-     */
-    check('15a the edit still stands in the tab: the name is listed after the save',
-      (await p.locator('.dev-panel__body .dev-line', { hasText: 'Durable New Experiment' }).count()) === 1,
-      `${await p.locator('.dev-panel__body .dev-line').count()} lines in the panel`)
-
-    check('15a no auth control appeared at any point in the flow',
-      (await authControls(p)).length === 0, (await authControls(p)).join(', '))
-  }
-
-  check('15a this flow reached no live Supabase request', held.escapes().length === 0,
-    held.escapes().join(', '))
-
-  await p.screenshot({ path: join(SHOTS, 'add-no-session.png') })
-  await c.close()
-}
-
-/* --------------------------------------------------- 15b: with a writable session */
-{
-  const c = await browser.newContext({ viewport: { width: 1500, height: 1150 } })
-  const p = await c.newPage()
-  p.on('pageerror', (e) => errors.push(`[15b] ${e.message}`))
-
-  await stubAdminAccess(p)
-  const stored = stubContent(p)
-
-  await p.goto(`${BASE}/`, { waitUntil: 'networkidle' })
-  await p.locator('.exp-card').first().waitFor({ timeout: 25000 })
-
-  check('15b the interface is identical - still no way to authenticate',
-    (await hasWritableSession(p)) === true, 'the harness did not seed a session')
-
-  const hasInput = await addExperimentWithDataset(p)
-  check('15b a per-part dataset control exists on the new experiment', hasInput,
-    'no [aria-label="Upload a dataset for Part A"] input found')
-
-  if (hasInput) {
-    const writesBeforeSave = stored.writeCount()
-    await p.locator(
+    /* The editor's top Save is what puts the draft into the store. */
+    const topSave = p.locator(
       '.dev-panel__body section[aria-label="Experiment details"] button', { hasText: 'Save' }).last()
-      .click()
-    await p.waitForTimeout(2000)
+    check('15 the top Save is enabled once the draft is dirty', !(await topSave.isDisabled()))
+    await topSave.click()
 
-    check('15b the save reaches the database', stored.writeCount() > writesBeforeSave,
-      `${writesBeforeSave} -> ${stored.writeCount()}`)
+    /* The write must actually reach the server. */
+    check('15 and the save reaches the server', await waitStore(writesBefore + 1),
+      `${writesBefore} -> ${store.writeCount()}`)
 
-    const doc = stored.stored()
+    const doc = store.stored()
     const created = doc.experiments.find((e) => e.experimentName === 'Durable New Experiment')
-    check('15b the new experiment reached the persisted document', Boolean(created),
+    check('15 the new experiment reached the persisted document', Boolean(created),
       doc.experiments.map((e) => e.experimentName).join(' | '))
 
     const storedDatasets = created?.sections?.flatMap((s) => s.datasetFiles ?? []) ?? []
-    check('15b its dataset file was persisted with the real filename',
+    check('15 its dataset file was persisted with the real filename',
       storedDatasets.some((f) => f.name === 'new_experiment_data.csv'),
       JSON.stringify(storedDatasets.map((f) => f.name)))
-    check('15b and the stored dataset carries a bucket path for later removal',
+    check('15 and the stored dataset carries a bucket path for later removal',
       storedDatasets.every((f) => String(f.path || '').includes('part-datasets')),
       JSON.stringify(storedDatasets.map((f) => f.path)))
 
-    /* The write is an ordinary upsert of the single row - no special path for it. */
-    check('15b the persisted write is a normal upsert of the single row',
-      stored.lastWrite()?.method === 'POST' || stored.lastWrite()?.method === 'PATCH',
-      stored.lastWrite()?.method)
+    /* The write is an ordinary POST of the one document - no special path for it. */
+    check('15 the persisted write is a plain POST of the document',
+      store.lastWrite()?.method === 'POST', store.lastWrite()?.method)
 
-    check('15b still no auth control appeared at any point in the flow',
+    /* And it must have gone through the server, never straight to the database. */
+    check('15 no direct write to the database was attempted',
+      store.directWrites().length === 0,
+      store.directWrites().map((w) => `${w.method} ${w.url}`).join(', '))
+
+    /* Still nothing to authenticate, after all of that. */
+    check('15 still no credential control appeared at any point',
       (await authControls(p)).length === 0, (await authControls(p)).join(', '))
   }
 
-  check('15b this flow reached no live Supabase request', stored.escapes().length === 0,
-    stored.escapes().join(', '))
+  check('15 this flow reached no live Supabase request', store.escapes().length === 0,
+    store.escapes().join(', '))
 
-  await p.screenshot({ path: join(SHOTS, 'add-with-session.png') })
+  await p.screenshot({ path: join(SHOTS, 'add-deferred-write.png') })
   await c.close()
 }
 

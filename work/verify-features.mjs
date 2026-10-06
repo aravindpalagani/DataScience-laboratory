@@ -292,15 +292,16 @@ page.on('dialog', async (d) => d.dismiss())
  * answered with a fixture and writes are recorded and accepted in the browser.
  */
 /*
- * A writable session is seeded, because this suite's subject is what happens to a
- * save once it is sent - every outcome below, success and failure, needs a real
- * write that the app attempts.
+ * No session is seeded.
  *
- * There is no interface step that would produce one, which is why it is seeded. The
- * browser is otherwise indistinguishable from any other: no credential control
- * exists to fill in.
+ * Nothing in this app needs one: the write goes to a server-side endpoint that holds
+ * the credential. Seeding one would hide the very property this change is about, so
+ * this suite runs from a browser that has never authenticated.
+ *
+ * `stubAdminAccess` is still called, but with `session: false`, so the auth endpoints
+ * are stubbed and cannot reach the real project while no token is ever created.
  */
-await stubAdminAccess(page)
+await stubAdminAccess(page, { session: false })
 const contentStub = stubContent(page)
 
 await page.goto(`${BASE}/`, { waitUntil: 'networkidle' })
@@ -364,19 +365,27 @@ const installAuth = async () => {
     }))
 
   /*
-   * Writes only. Reads must fall through to the fixture, because Playwright
-   * matches the most recently registered handler first: intercepting GETs here
-   * would return a row with no document in it and the app would render an empty
-   * laboratory - which looks like "the seeded experiments are not listed".
+   * The write endpoint, not the database.
+   *
+   * Writes go to /api/content - a server-side function that performs the upsert - so
+   * this suite's failure and slow modes belong here. Intercepting the database
+   * instead would be testing a path the app no longer uses.
+   *
+   * Reads still fall through to the fixture, because Playwright matches the most
+   * recently registered handler first: intercepting GETs here would return a row with
+   * no document in it and the app would render an empty laboratory.
    */
-  await page.route('**/rest/v1/site_content*', (route) => {
-    if (route.request().method() === 'GET') return route.continue()
+  await page.route('**/api/content', (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
 
     if (writeState.mode === 'fail') {
       return route.fulfill({
-        status: 400,
+        status: 502,
         contentType: 'application/json',
-        body: JSON.stringify({ message: 'row-level security denied the write' }),
+        body: JSON.stringify({
+          error: 'write_failed',
+          message: 'Simulated: the server could not store the change.',
+        }),
       })
     }
     if (writeState.mode === 'slow') {
@@ -387,18 +396,14 @@ const installAuth = async () => {
               route.fulfill({
                 status: 200,
                 contentType: 'application/json',
-                body: JSON.stringify([{ id: 'main' }]),
+                body: JSON.stringify({ ok: true, id: 'main', stored_at: new Date().toISOString() }),
               }),
             ),
           1400,
         ),
       )
     }
-    return route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify([{ id: 'main' }]),
-    })
+    return route.fallback()
   })
 }
 
@@ -408,22 +413,20 @@ let saveAttemptsBeforeClick = 0
 await installAuth()
 /* Count every attempt to write the content row. */
 page.on('request', (req) => {
-  if (req.url().includes('/rest/v1/site_content') &&
-      ['POST', 'PATCH', 'PUT'].includes(req.method())) {
+  if (req.url().includes('/api/content') && ['POST', 'PATCH', 'PUT'].includes(req.method())) {
     writeAttempts += 1
   }
 })
 
 /*
- * Confirm the write path is authorised, and that it took no prompt to arrange.
+ * No session is needed, and nothing is asked for on the way in.
  *
- * The seeded session is what authorises the writes below; this checks it is actually
- * in place, and - the part that matters for this change - that the panel asked for
- * nothing on the way in.
+ * That is the point of the server-side write path: the credential that authorises a
+ * write lives on the server, so the browser holds none and is prompted for none.
  */
-check('the harness seeded a writable session', (await hasWritableSession(page)) === true,
-  'no session was seeded')
-check('and the panel asked for nothing to arrange it',
+check('this browser holds no session at all',
+  (await hasWritableSession(page)) === false, 'a session was seeded after all')
+check('and the panel asked for nothing to arrange one',
   (await authControls(page)).length === 0, (await authControls(page)).join(', '))
 
 /*
