@@ -11,7 +11,7 @@
 import { chromium } from 'playwright'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { stubAdminAccess, stubContent } from './fixtures.mjs'
+import { authControls, stubAdminAccess, stubContent } from './fixtures.mjs'
 
 const BASE = process.env.BASE_URL || 'http://localhost:5173'
 const SHOTS = join(process.cwd(), 'work', 'shots')
@@ -219,41 +219,50 @@ await search.press('Escape')
 await page.waitForTimeout(250)
 check('Escape clears the search', (await cards.count()) === totalCards, `${await cards.count()}`)
 
-/* ================================================== 6. "+ ADD" authorisation */
-console.log('\n6. "+ ADD" asks for authorisation before creating anything')
+/* ================================================== 6. "+ ADD" opens a list */
+console.log('\n6. "+ ADD" opens the management panel and creates nothing')
 /*
- * This section used to test an experiment-selection drawer. "+ ADD" is now the
- * control that CREATES a new experiment, which is an administrative action, so a
- * visitor without Developer Mode is sent to the existing PIN screen and nothing is
- * created. The drawer itself is gone; its behaviour is covered in
- * verify-datasets-add-code.mjs, and this suite keeps the public-surface guarantee.
+ * "+ ADD" used to ask for a PIN and then create a record. It now opens the
+ * experiment management list and creates nothing at all, which is the public-surface
+ * guarantee this suite still cares about: one click on a "+" must never publish
+ * anything. The flow itself is covered in verify-experiment-management.mjs.
  */
+const cardsBeforeAdd = await page.locator('.exp-card').count()
 await page.locator('.btn--add').click()
-await page.locator('#dev-access-pin').waitFor({ timeout: 15000 })
+await page.locator('.dev-panel').waitFor({ timeout: 25000 })
 
-check('"+ ADD" opens the PIN screen', (await page.locator('#dev-access-pin').count()) === 1)
-check('it is announced as a dialog', (await page.locator('#dev-access-pin').locator('xpath=ancestor::section[@role="dialog"]').count()) === 1)
-check('it is labelled for assistive technology',
-  (await page.locator('#dev-access-title').count()) === 1)
+check('"+ ADD" opens the editor surface', (await page.locator('.dev-panel').count()) === 1)
+check('it asks for no credential of any kind',
+  (await authControls(page)).length === 0, (await authControls(page)).join(', '))
+check('the management list is what opened',
+  (await page.locator('section[aria-label="Experiment list"]').count()) === 1)
+
+/* Focus must be reachable inside the sheet, and the sheet must be keyboard-dismissable. */
+await page.waitForTimeout(400)
+check('focus is trapped inside the sheet',
+  await page.evaluate(() => {
+    const sheet = document.querySelector('.dev-panel__sheet')
+    return Boolean(sheet) && sheet.contains(document.activeElement)
+  }))
+check('the sheet is a labelled modal dialog',
+  (await page.locator('.dev-panel__sheet[role="dialog"][aria-modal="true"][aria-labelledby]').count()) === 1)
+check('and it is portalled to the body',
+  await page.evaluate(() => Boolean(document.querySelector('body > .dev-panel'))))
 check('its scrim covers the viewport',
   await page.evaluate(() => {
-    const scrim = document.querySelector('.dev-access__scrim')
+    const scrim = document.querySelector('.dev-panel__scrim')
     if (!scrim) return false
     const r = scrim.getBoundingClientRect()
     return Math.round(r.top) === 0 && Math.abs(Math.round(r.bottom) - window.innerHeight) <= 1
   }))
-/* Focus must be reachable, and the field must be operable from the keyboard. */
-await page.locator('#dev-access-pin').focus()
-check('the PIN field is operable from the keyboard',
-  await page.evaluate(() => document.activeElement?.id === 'dev-access-pin'))
-check('it is portalled to the body',
-  await page.evaluate(() => Boolean(document.querySelector('body > .dev-access'))))
 
-/* The card must be reachable with the keyboard and dismissible with Escape. */
 await page.keyboard.press('Escape')
 await page.waitForTimeout(500)
-check('Escape dismisses it', (await page.locator('#dev-access-pin').count()) === 0)
-check('and nothing was created', (await page.locator('.exp-card').count()) === totalCards,
+check('Escape dismisses it', (await page.locator('.dev-panel').count()) === 0)
+check('and nothing was created', (await page.locator('.exp-card').count()) === cardsBeforeAdd,
+  `${await page.locator('.exp-card').count()} vs ${cardsBeforeAdd}`)
+check('and the catalogue is still the published three',
+  (await page.locator('.exp-card').count()) === totalCards,
   `${await page.locator('.exp-card').count()} vs ${totalCards}`)
 
 /* ================================================== 7. hover-to-play video */
@@ -316,7 +325,7 @@ console.log('\n10. Experiment resources')
 /*
  * The seed data carries template URLs (REPLACE_WITH_VIDEO_ID). Those are
  * treated as "not configured", so the resource blocks must be absent rather
- * than rendered as broken links. Real URLs appear in the Developer Mode suite.
+ * than rendered as broken links. Real URLs appear in the editor suite.
  */
 const youtubeBlock = await page.locator('.yt').count()
 const linkRows = await page.locator('.link-field').count()

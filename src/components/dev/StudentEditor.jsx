@@ -5,21 +5,23 @@ import { hasErrors, summarise, validateStudent } from '../../lib/validation.js'
 import { useUnsavedChangesWarning } from '../../store/toast.jsx'
 import ConfirmDialog from './ConfirmDialog.jsx'
 import PhotoPicker from './PhotoPicker.jsx'
+import LinkField from '../LinkField.jsx'
 import { TextField } from './fields.jsx'
 import Icon from '../Icon.jsx'
 
 /**
  * Student management.
  *
- * Edits exactly the five fields the ID card already renders - Name, ID Number,
- * Section, Faculty, Profession - plus the photograph. No new fields are
- * introduced, and nothing is required to be non-empty.
+ * Edits exactly the fields the ID card renders - Name, ID Number, Section,
+ * Faculty, Profession - plus the photograph and the two profile links. Nothing
+ * beyond the required five is mandatory: a student with no LinkedIn or GitHub
+ * URL is a complete, valid record, and the card simply shows fewer icons.
  *
  * The site shows one student card, so the editor also decides which student is
  * currently displayed. That keeps the student-facing page identical in
  * structure to how it behaves today.
  */
-export default function StudentEditor() {
+export default function StudentEditor({ onSaved }) {
   const { students, activeStudentId, activeStudent, saveStudent, deleteStudent, selectStudent } =
     useContent()
 
@@ -74,6 +76,8 @@ export default function StudentEditor() {
     saveStudent(draft)
     setBaseline(null)
     setDraft(null)
+    /* Reported so the panel's Done button can be enabled. */
+    onSaved?.()
   }
 
   const cancel = () => {
@@ -227,6 +231,47 @@ export default function StudentEditor() {
               error={errors.profession}
             />
           </div>
+
+          {/*
+            Profile links. Both optional, so a record written before these fields
+            existed loads unchanged and simply shows neither icon. Only the stored
+            URL is trusted: LinkField renders an anchor, and an empty value renders
+            nothing at all, so there is no way to end up with a dead link.
+          */}
+          <TextField
+            label="LinkedIn URL"
+            value={draft.linkedinUrl ?? ''}
+            onChange={(v) => setField('linkedinUrl', v)}
+            placeholder="https://www.linkedin.com/in/your-profile"
+            hint="Optional. Shown as an icon on the ID card."
+            full
+            error={errors.linkedinUrl}
+          />
+          <TextField
+            label="GitHub URL"
+            value={draft.githubUrl ?? ''}
+            onChange={(v) => setField('githubUrl', v)}
+            placeholder="https://github.com/your-username"
+            hint="Optional. Shown as an icon on the ID card."
+            full
+            error={errors.githubUrl}
+          />
+
+          {/* The same rows the card will render, so the effect of a URL is visible
+              before it is saved. */}
+          {(draft.linkedinUrl || draft.githubUrl) && (
+            <div className="dev-preview-row">
+              <span className="dev-label">On the ID card</span>
+              <span className="id-card__social">
+                {draft.linkedinUrl && (
+                  <LinkField label="LinkedIn" url={draft.linkedinUrl} kind="linkedin" />
+                )}
+                {draft.githubUrl && (
+                  <LinkField label="GitHub" url={draft.githubUrl} kind="github" />
+                )}
+              </span>
+            </div>
+          )}
 
           <PhotoPicker
             value={draft.photo}

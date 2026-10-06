@@ -83,6 +83,8 @@ if (escaped.length) {
   console.log(`[FAIL] requests reached the live database: ${escaped.join(', ')}`)
   total += escaped.length
 }
+/* Printed unconditionally, so "ESCAPES: []" is a result rather than an absence. */
+console.log(`ESCAPES: [${escaped.join(', ')}]`)
 
 await browser.close()
 

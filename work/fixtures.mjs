@@ -11,8 +11,8 @@ import { join } from 'node:path'
  *   - reading it makes the suite depend on whatever production happens to hold,
  *     which stops being reproducible the moment an experiment is added;
  *   - writing to it destroys real content. That has already happened once: a
- *     suite performed a Developer Mode Save against the live row and replaced the
- *     catalogue with a test experiment.
+ *     suite saved against the live row and replaced the catalogue with a test
+ *     experiment.
  *
  * So `serveFixture` answers the content GET with this document, and `captureWrites`
  * answers the write with a local copy. Nothing reaches the database, and every
@@ -235,14 +235,26 @@ export function fixtureDocument() {
       department: 'Data Science Laboratory',
       subjectCode: '2205102006',
     },
+    /*
+     * The real student shape.
+     *
+     * This previously used rollNumber / programme / year, none of which exist in the
+     * data model. normaliseStudent() therefore produced an empty section, faculty and
+     * profession, validateStudent() refused the draft, and any test that saved a
+     * student silently saved nothing. The names below are the ones
+     * config/site.js STUDENT_FIELDS and normaliseStudent actually agree on.
+     */
     students: [
       {
         id: 'student-1',
         name: 'Aravind Palagani',
-        rollNumber: '2205102006',
-        programme: 'B.Sc. Data Science',
-        year: '2022',
-        photo: { src: '/media/student.jpg', alt: '' },
+        idNumber: '2205102006',
+        section: 'A',
+        faculty: 'Data Science',
+        profession: 'Student',
+        photo: '/media/student.jpg',
+        /* Absent on purpose: exercises the "no profile links yet" path, which must
+           keep working for every record written before these fields existed. */
       },
     ],
     activeStudentId: 'student-1',
@@ -439,21 +451,23 @@ function projectRef() {
 }
 
 /**
- * The PIN gate and an authenticated administrator, answered at the network layer.
+ * An authenticated administrator, answered at the network layer.
  *
- * Two things are stubbed, and both are needed:
+ * A stored Supabase session is the whole of what authorises a canonical write, so
+ * that is the one thing a suite has to be given. Without it the app correctly
+ * refuses to save, which would make a save untestable for a reason that has
+ * nothing to do with the behaviour under test - and that refusal is covered on its
+ * own, deliberately, by the suite that passes `session: false`.
  *
- *  1. The PIN RPC, so Developer Mode can be unlocked without knowing a PIN.
- *  2. A stored Supabase session, because the PIN and the session are separate
- *     steps and RLS authorises writes from the session, not from the PIN. Without
- *     this the app correctly refuses to save, which would make a save untestable
- *     for a reason that has nothing to do with the behaviour under test.
+ * Everything else here is a leak plug: sign-in, sign-out, the user endpoint,
+ * storage uploads, and the PIN RPC. All of it answered locally, so a suite cannot
+ * reach the real project even if it exercises the sign-out path.
  *
- * `session: false` omits the stored session while still answering the PIN RPC,
- * for the suite that has to exercise the sign-in form itself. Everything else
- * works the same; only the pre-existing session is withheld.
+ * `session: false` omits the stored session, for the suite that has to exercise
+ * the sign-in form itself. Everything else works the same; only the pre-existing
+ * session is withheld.
  */
-export async function stubAdminAccess(page, { session: seedSession = true, pin } = {}) {
+export async function stubAdminAccess(page, { session: seedSession = true } = {}) {
   const ref = projectRef()
   if (ref && seedSession) {
     const session = {
@@ -477,33 +491,20 @@ export async function stubAdminAccess(page, { session: seedSession = true, pin }
     )
   }
   /*
-   * The PIN RPC.
+   * The PIN RPC, as a tripwire.
    *
-   * With `pin` set, the stub behaves like the real function: only that exact PIN
-   * is accepted, and anything else is refused. That lets the access suite prove
-   * the refusal path AND the unlock path in one run, without a secret and without
-   * sending a guess to the live database.
-   *
-   * Without `pin` every attempt succeeds, which is what the layout and responsive
-   * suites want - they are not testing the PIN.
+   * Nothing in the interface asks for a PIN any more, so a correct build never
+   * calls this. The route is kept precisely so that if it ever is called again the
+   * call is caught locally and REFUSED rather than becoming a guess against the
+   * live database - which is the same thing the escape guard exists for.
    */
-  await page.route('**/rest/v1/rpc/verify_dev_pin', (route) => {
-    let accepted = true
-    if (pin) {
-      let sent = null
-      try {
-        sent = JSON.parse(route.request().postData() || '{}').pin
-      } catch {
-        sent = null
-      }
-      accepted = String(sent ?? '').trim() === String(pin).trim()
-    }
-    return route.fulfill({
+  await page.route('**/rest/v1/rpc/verify_dev_pin', (route) =>
+    route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify(accepted),
-    })
-  })
+      body: 'false',
+    }),
+  )
 
   await page.route('**/auth/v1/token**', (route) =>
     route.fulfill({
@@ -527,6 +528,17 @@ export async function stubAdminAccess(page, { session: seedSession = true, pin }
    * every suite depend on which tab the panel happens to open on, which has
    * nothing to do with what is being tested.
    */
+  /*
+   * Sign-out, answered locally.
+   *
+   * supabase-js posts to /auth/v1/logout?scope=global to clear the session.
+   * Nothing stubbed that, so a suite that exercised signing out sent a real
+   * request to the real project - exactly the class of leak this harness exists to
+   * prevent. The glob allows the query string, which a bare path would not match.
+   */
+  await page.route('**/auth/v1/logout**', (route) =>
+    route.fulfill({ status: 204, contentType: 'application/json', body: '' }))
+
   await page.route('**/auth/v1/user**', (route) =>
     route.fulfill({
       status: 200,
@@ -553,16 +565,152 @@ export async function stubAdminAccess(page, { session: seedSession = true, pin }
   })
 }
 
-/**
- * Whether the panel currently shows a signed-in administrator.
+/*
+ * Whether this browser holds a session the database would accept.
  *
- * Only ever a check, never a prerequisite: `stubAdminAccess` already makes the
- * session authenticated, so a save is authorised without touching this form.
+ * Read from the Supabase client the app itself uses, NOT from the interface: the
+ * panel shows no sign-in form and no session card, so there is nothing on screen to
+ * inspect. That is deliberate - a suite must be able to assert the property directly
+ * rather than inferring it from a UI that is meant to be absent.
  */
-export async function adminIsSignedIn(page) {
-  const session = page.locator('section[aria-label="Administrator session"]')
-  const signIn = page.locator('section[aria-label="Administrator sign-in"]')
-  if ((await session.count()) === 1) return true
-  /* The card lives on another tab; its absence there is not a failure. */
-  return (await signIn.count()) === 0
+export async function hasWritableSession(page) {
+  return page.evaluate(async () => {
+    const key = Object.keys(window.localStorage).find((k) => /^sb-.*-auth-token$/.test(k))
+    if (!key) return false
+    try {
+      const parsed = JSON.parse(window.localStorage.getItem(key) || 'null')
+      return Boolean(parsed?.user?.email)
+    } catch {
+      return false
+    }
+  })
+}
+
+/*
+ * Nothing in the interface can produce or end a session.
+ *
+ * Asserted by every suite that opens an editor, because it is the whole of the
+ * claim: there is no PIN field, no password field, no sign-in form and no sign-out
+ * control anywhere in the built app. Returns the labels of any that are found, so a
+ * failure says which one appeared rather than only that something did.
+ */
+export async function authControls(page) {
+  const found = []
+  const probes = [
+    ['#dev-access-pin', 'a PIN field'],
+    ['#dev-signin-password', 'a password field'],
+    ['#dev-signin-email', 'a sign-in email field'],
+    ['section[aria-label="Administrator sign-in"]', 'a sign-in form'],
+    ['section[aria-label="Administrator session"]', 'a session card'],
+    ['.dev-access__card', 'an access card'],
+    ['.dev-access__scrim', 'an access scrim'],
+  ]
+  for (const [selector, label] of probes) {
+    if ((await page.locator(selector).count()) > 0) found.push(label)
+  }
+  const signOut = page.locator('button', { hasText: /^Sign out$/ })
+  if ((await signOut.count()) > 0) found.push('a sign-out control')
+  return found
+}
+
+/* ==========================================================================
+   Opening an editor the way a person does
+   ==========================================================================
+
+   There are three ways in now and this is all of them:
+
+     "+ ADD" on the home page  -> the experiment MANAGEMENT panel
+     Student card \u22ee             -> the student editor
+     Site card \u22ee                 -> the site content editor
+
+   There is no toggle, no tab strip and no PIN, so nothing here has to get past a
+   gate before the editor appears. Keeping the sequence in one place is what stops
+   each suite inventing its own way in - and it means every suite exercises the
+   real path a person takes.
+   ========================================================================== */
+
+/**
+ * Clicks a contextual menu and waits for the editor it opens.
+ *
+ * @param {import('playwright').Page} page
+ * @param {object} options
+ * @param {string} options.trigger  CSS selector for the three-dot trigger
+ * @param {string} options.item     visible text of the menu item
+ * @param {number} [options.index]  which trigger, when the page has several
+ */
+export async function openEditorViaMenu(page, { trigger, item, index = 0 }) {
+  await page.locator(trigger).nth(index).click()
+  await page.locator('.ctx-menu__panel').waitFor({ timeout: 15000 })
+  await page.locator('.ctx-menu__item', { hasText: item }).click()
+  await page.locator('.dev-panel').waitFor({ timeout: 25000 })
+}
+
+/** The site settings editor, reached from the institutional header card. */
+export async function openSiteEditor(page) {
+  await openEditorViaMenu(page, {
+    trigger: '.uni-card__menu .ctx-menu__trigger',
+    item: 'Edit site content',
+  })
+  await page.locator('section[aria-label="University and laboratory text"]')
+    .waitFor({ timeout: 20000 })
+}
+
+/** The student editor, reached from the student ID card. */
+export async function openStudentEditor(page) {
+  await openEditorViaMenu(page, {
+    trigger: '.id-card__menu .ctx-menu__trigger',
+    item: 'Edit student',
+  })
+  await page.locator('section[aria-label="Student details"]').waitFor({ timeout: 20000 })
+}
+
+/**
+ * The experiment management panel, reached from "+ ADD".
+ *
+ * Returns the list card, addressed by its own label rather than by position: the
+ * panel also holds the session card, which is not what a suite editing the
+ * catalogue means by "the panel".
+ *
+ * If the panel is already open - a suite that has just pressed Cancel is still
+ * standing in the management list - it is left alone. The panel is modal, so its
+ * scrim would swallow a click on the button behind it, and dismissing a panel only
+ * to reopen the same one would be noise.
+ */
+export async function openExperimentsManager(page) {
+  const list = page.locator('section[aria-label="Experiment list"]')
+
+  if ((await list.count()) === 0) {
+    if ((await page.locator('.dev-panel').count()) > 0) {
+      await page.keyboard.press('Escape')
+      await page.locator('.dev-panel').waitFor({ state: 'detached', timeout: 15000 })
+    }
+    await page.locator('.btn--add').click()
+  }
+
+  await page.locator('.dev-panel').waitFor({ timeout: 25000 })
+  await list.waitFor({ timeout: 20000 })
+  return list
+}
+
+/**
+ * One existing experiment's editor, reached from the management panel.
+ *
+ * @param {number} [index] which row of the management list, counting from the top
+ */
+export async function openExperimentEditor(page, index = 0) {
+  const panel = await openExperimentsManager(page)
+  await panel.locator('.dev-line').nth(index).locator('button', { hasText: 'Edit' }).click()
+  await page.locator('section[aria-label="Experiment details"]').waitFor({ timeout: 20000 })
+}
+
+/**
+ * A blank NEW experiment editor, reached from inside the management panel.
+ *
+ * This opens the form and nothing else: no record exists yet, so a suite that wants
+ * one has to fill the form in and save.
+ */
+export async function openNewExperimentEditor(page) {
+  const panel = await openExperimentsManager(page)
+  await panel.locator('button', { hasText: '+ Add new experiment' }).click()
+  await page.locator('section[aria-label="Experiment details"]').waitFor({ timeout: 20000 })
 }

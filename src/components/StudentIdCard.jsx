@@ -1,5 +1,7 @@
 import { STUDENT_FIELDS } from '../config/site.js'
 import { useActiveStudent, useContent } from '../store/ContentContext.jsx'
+import ContextMenu from './ContextMenu.jsx'
+import LinkField from './LinkField.jsx'
 import Icon from './Icon.jsx'
 
 /**
@@ -9,6 +11,14 @@ import Icon from './Icon.jsx'
  * Name, ID Number, Section, Faculty and Profession in that order. Renders as a
  * sticky right-hand panel on desktop and stacks below the catalogue on smaller
  * screens - the markup order already matches the mobile reading order.
+ *
+ * Two additions sit on top of that, neither of which changes the layout:
+ *
+ *   - a three-dot menu in the top-right corner, which opens the student editor.
+ *   - the student's own profile links at the bottom, one icon each, shown only
+ *     when that URL exists.
+ *
+ * The card is otherwise untouched: same classes, same order, same colours.
  */
 export default function StudentIdCard() {
   /*
@@ -17,13 +27,30 @@ export default function StudentIdCard() {
    * after every student has been deleted).
    */
   const student = useActiveStudent()
-  const { site, isDefaultLogo } = useContent()
+  const { site, isDefaultLogo, requestEdit } = useContent()
   const hasPhoto = Boolean(student?.photo)
 
   const fields = STUDENT_FIELDS.map((field) => ({
     ...field,
     value: student?.[field.key] ?? '',
   }))
+
+  /*
+   * One action, so one menu item, and it opens the editor straight away - there is
+   * nothing in between to ask for.
+   */
+  const menuItems = [
+    {
+      key: 'edit-student',
+      label: 'Edit student',
+      icon: 'fileText',
+      onSelect: () => requestEdit({ kind: 'student' }),
+    },
+  ]
+
+  /* Present only when there is something to link to. */
+  const hasLinkedIn = Boolean(student?.linkedinUrl)
+  const hasGitHub = Boolean(student?.githubUrl)
 
   return (
     <section className="id-card" aria-labelledby="id-card-title">
@@ -43,6 +70,12 @@ export default function StudentIdCard() {
           </h2>
           <p className="id-card__org">{site.universityName}</p>
         </div>
+
+        <ContextMenu
+          className="id-card__menu"
+          label="Student options"
+          items={menuItems}
+        />
       </div>
 
       <div className="id-card__body">
@@ -70,6 +103,14 @@ export default function StudentIdCard() {
           ))}
         </dl>
       </div>
+
+      {/* ---- the student's own profile links, one icon each ---- */}
+      {(hasLinkedIn || hasGitHub) && (
+        <div className="id-card__social">
+          <LinkField label="LinkedIn" url={student.linkedinUrl} kind="linkedin" />
+          <LinkField label="GitHub" url={student.githubUrl} kind="github" />
+        </div>
+      )}
 
       <div className="id-card__strip" aria-hidden="true" />
       <div className="id-card__foot">

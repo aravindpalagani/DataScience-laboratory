@@ -6,7 +6,7 @@ import Icon from './Icon.jsx'
 /**
  * Upload control for the Experiment File and the Dataset File.
  *
- * This component is DEVELOPER MODE ONLY and is rendered inside the experiment
+ * This component is EDITOR-ONLY and is rendered inside the experiment
  * editor. It is never mounted on a public page, so a visitor has no upload
  * control for either file - only the download control below.
  *

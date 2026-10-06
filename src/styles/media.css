@@ -633,7 +633,7 @@
   color: #f0a0a6;
 }
 
-/* The per-part dataset list in Developer Mode, reusing .dev-file. */
+/* The per-part dataset list in the editor, reusing .dev-file. */
 .dev-filelist {
   display: flex;
   flex-direction: column;

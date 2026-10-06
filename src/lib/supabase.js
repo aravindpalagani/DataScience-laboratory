@@ -34,9 +34,15 @@ export const isSupabaseConfigured =
 export const supabase = isSupabaseConfigured
   ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
       auth: {
-        /* Keep the admin session in localStorage so Developer Mode does not ask
-           for a password on every visit. Read-only visitors never receive a
-           session, so this costs them nothing. */
+        /*
+         * Keep any session in localStorage rather than in memory.
+         *
+         * There is no sign-in form, so a session can only be one this browser was
+         * already holding; keeping it across reloads is what makes a write
+         * authorised again after a refresh instead of silently reverting to
+         * "this browser cannot save". Read-only visitors never hold one, so this
+         * costs them nothing.
+         */
         persistSession: true,
         autoRefreshToken: true,
         detectSessionInUrl: false,
@@ -58,13 +64,13 @@ export const CONTENT_ROW_ID = 'main'
 export function describeSupabaseError(error) {
   if (!error) return 'Unknown error.'
   if (/row-level security/i.test(error.message || '')) {
-    return 'Supabase refused the change: your session is not signed in as the administrator.'
+    return 'Supabase refused the change: this browser is not authorised to write.'
   }
   if (/Could not find the '.*' column|PGRST204/i.test(error.message || '')) {
     return 'The site_content table is missing a column this app expects. Check its structure in Supabase.'
   }
   if (/JWT/i.test(error.message || '') || error.code === '42501') {
-    return 'Your administrator session has expired. Sign in again and retry.'
+    return 'Supabase rejected this session as expired, so the change was not stored.'
   }
   if (/Failed to fetch|NetworkError|fetch failed/i.test(error.message || '')) {
     return 'Could not reach Supabase. Check your internet connection and try again.'

@@ -36,7 +36,6 @@ import { normaliseFile, normaliseFileList } from '../lib/files.js'
 export { normaliseFile, normaliseFileList }
 
 export const CONTENT_KEY = 'mbu-dslab.content.v1'
-export const DEV_MODE_KEY = 'mbu-dslab.devmode.v1'
 export const SCHEMA_VERSION = 1
 
 export const ACTIVE_STUDENT_ID = 'student-primary'
@@ -73,7 +72,7 @@ function seedExperiments() {
 /**
  * Institutional copy, taken verbatim from src/config/site.js.
  *
- * Seeded here so the Developer Mode can edit the university name, laboratory
+ * Seeded here so the site settings editor can change the university name, laboratory
  * name, subject code, location and logo without touching the components that
  * already render them.
  */
@@ -237,22 +236,6 @@ export function clearStoredState() {
   }
 }
 
-export function loadDevMode() {
-  try {
-    return window.localStorage.getItem(DEV_MODE_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-
-export function saveDevMode(on) {
-  try {
-    window.localStorage.setItem(DEV_MODE_KEY, on ? '1' : '0')
-  } catch {
-    /* preference is a nicety, not a requirement */
-  }
-}
-
 /* ------------------------------------------------------------------ *
  * Record shaping
  * ------------------------------------------------------------------ */
@@ -266,6 +249,13 @@ export function normaliseStudent(student) {
     section: student.section ?? '',
     faculty: student.faculty ?? '',
     profession: student.profession ?? '',
+    /*
+     * Optional profile links. Absent on every record written before these fields
+     * existed, so they default to '' rather than being required: an existing
+     * student must keep loading, and the ID card hides an icon it has no URL for.
+     */
+    linkedinUrl: student.linkedinUrl ?? '',
+    githubUrl: student.githubUrl ?? '',
   }
 }
 
@@ -424,7 +414,7 @@ export function createEmptySection(existingCount) {
   return normaliseSection({
     id: `section-${Date.now().toString(36)}`,
     sectionTitle: fallback[existingCount] || `Session ${existingCount + 1}`,
-    /* A new part starts with no datasets. Files are added from Developer Mode. */
+    /* A new part starts with no datasets. Files are added from the part editor. */
     datasetFiles: [],
   })
 }

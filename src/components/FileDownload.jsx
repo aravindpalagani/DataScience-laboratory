@@ -6,7 +6,7 @@ import Icon from './Icon.jsx'
  * Read-only by construction. There is no upload, replace or delete path in this
  * component at all - it renders a plain link to the stored object, which is what
  * a visitor needs and nothing more. The controls to change these files live only
- * in Developer Mode.
+ * in the experiment editor.
  *
  * The label uses the filename the administrator actually uploaded, so the
  * download reads as their file rather than a generated name.

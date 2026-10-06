@@ -34,7 +34,7 @@ import { chromium } from 'playwright'
 import { PGlite } from '@electric-sql/pglite'
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto'
 
-import { stubAdminAccess, stubContent } from './fixtures.mjs'
+import { openExperimentEditor, openSiteEditor, stubAdminAccess, stubContent } from './fixtures.mjs'
 
 const BASE = process.env.BASE_URL || 'http://localhost:5173'
 const SHOTS = join(process.cwd(), 'work', 'shots-storage')
@@ -148,11 +148,9 @@ await page.goto(`${BASE}/`, { waitUntil: 'networkidle' })
 await page.locator('.exp-card').first().waitFor({ timeout: 25000 })
 
 /* ---- drive each of the three upload paths for real ---- */
-await page.locator('.dev-toggle').click()
-await page.locator('#dev-access-pin').waitFor({ timeout: 15000 })
-await page.locator('#dev-access-pin').fill('000000')
-await page.locator('.dev-access__card button', { hasText: 'Unlock Developer Mode' }).click()
-await page.locator('.dev-toggle.is-on').waitFor({ timeout: 25000 })
+/* The panel opens with nothing to unlock, so there is no access step to perform. */
+await openSiteEditor(page)
+await page.locator('#dev-access-pin').count()
 await page.keyboard.press('Escape')
 await page.waitForTimeout(600)
 
@@ -166,8 +164,12 @@ const upload = async (ariaLabel, fileName, body) => {
 }
 
 /* The experiment-level Experiment File and Dataset File, then a part dataset. */
-await page.locator('.dev-ribbon button', { hasText: 'Manage content' }).click()
-await page.locator('.dev-panel').waitFor({ timeout: 15000 })
+/* Escape closes the panel: navigating with the portal open cancels the request. */
+if ((await page.locator('.dev-panel').count()) > 0) {
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(500)
+}
+await openExperimentEditor(page, 0)
 await page.waitForTimeout(600)
 await page.locator('.dev-panel__body .dev-line').filter({ hasText: 'Exploratory Data Analysis' })
   .locator('button', { hasText: 'Edit' }).first().click()

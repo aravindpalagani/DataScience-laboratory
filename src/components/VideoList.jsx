@@ -65,9 +65,9 @@ export default function VideoListItem({ video }) {
               <Icon name="arrowUpRight" size={14} />
             </a>
             {/*
-              Watch and download are both read-only, and both are available to a
-              visitor without Developer Mode. Adding, editing and removing videos
-              remains Developer Mode only, so nothing here is writable.
+              Watch and download are both read-only, and both are available to
+              every visitor. Adding, editing and removing videos stays inside the
+              editor, so nothing here is writable.
             */}
             <a
               className="video-item__link"

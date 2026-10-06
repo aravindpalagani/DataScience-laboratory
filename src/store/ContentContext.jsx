@@ -6,12 +6,10 @@ import {
   createEmptySection,
   createEmptyVideo,
   createSeedState,
-  loadDevMode,
   measureState,
   moveExperiment,
   removeExperiment,
   removeStudent,
-  saveDevMode,
   selectActiveStudent,
   selectExperimentById,
   selectExperiments,
@@ -30,12 +28,7 @@ import {
 
 import { useToast } from './toast.jsx'
 import { supabase } from '../lib/supabase.js'
-import {
-  getAdminSession,
-  remoteReady,
-  signInAdmin,
-  signOutAdmin,
-} from '../lib/adminAuth.js'
+import { getAdminSession, remoteReady } from '../lib/adminAuth.js'
 import { searchExperiments } from '../data/experiments.js'
 
 /**
@@ -54,8 +47,6 @@ export function ContentProvider({ children }) {
   const toast = useToast()
 
   const [state, setState] = useState(loadCachedState)
-  const [devMode, setDevModeState] = useState(loadDevMode)
-  const [devPanelOpen, setDevPanelOpen] = useState(false)
   const [status, setStatus] = useState(null)
 
   /* remote + auth */
@@ -65,7 +56,6 @@ export function ContentProvider({ children }) {
     updatedAt: null,
   })
   const [session, setSession] = useState(null)
-  const [pinAccepted, setPinAccepted] = useState(false)
   const [migrationPending, setMigrationPending] = useState(needsMigration)
 
   /*
@@ -79,12 +69,14 @@ export function ContentProvider({ children }) {
   /*
    * The last document whose write was refused for want of a session.
    *
-   * This is what makes "+ ADD" durable. Unlocking Developer Mode hands over the
-   * editor but is not itself a session, so the write that creates the new
-   * experiment is attempted before anyone has signed in and RLS refuses it. The
-   * refusal is correct and is still reported - nothing is pretended to have
-   * saved - but the change is also held here, so the moment a session does exist
-   * the newest version is written out instead of being silently lost.
+   * What it is for.
+   *
+   * The interface never asks for anything, so a save made on a browser with no
+   * session is not sent at all - which is correct, and is reported plainly rather
+   * than dressed up as a success. But "not sent" is not the same as "worthless",
+   * so the newest document is also held here. If that browser ever does hold a
+   * session the database will accept, the flush below writes the current content
+   * out instead of the work being lost.
    *
    * Only the newest document is kept. Earlier ones are superseded by it, so there
    * is nothing to replay and no risk of restoring stale content over newer edits.
@@ -154,12 +146,16 @@ export function ContentProvider({ children }) {
 
         if (!result.ok) {
           /*
-           * A write refused only because there is no session yet is not a failure
-           * of the edit - it is the expected moment between unlocking Developer
-           * Mode and signing in. It is still reported honestly, and it is held so
-           * the flush below can complete it rather than lose it.
+           * A write that was never sent - because this browser holds no session
+           * that Row Level Security accepts - is not a failure of the edit. The
+           * editor did its job; the database simply was not asked.
            *
-           * Anything else (an RLS refusal, a network error, a bad payload) is a
+           * It is still reported, plainly, because an edit that is only in this
+           * tab must not look like one that reached every visitor. And it is held,
+           * so that if this browser ever does hold an accepted session the newest
+           * document is written out instead of the work being lost.
+           *
+           * Anything else - an RLS refusal, a network error, a bad payload - is a
            * real failure: reported, and deliberately NOT held for a retry, because
            * retrying it would either fail identically or overwrite whatever
            * happened in between.
@@ -208,113 +204,94 @@ export function ContentProvider({ children }) {
     [persist, toast],
   )
 
-  /* ---------------------------------------------- developer mode */
-  const setDevMode = useCallback((next) => {
-    setDevModeState(next)
-    saveDevMode(next)
-    if (!next) {
-      setDevPanelOpen(false)
-      setPinAccepted(false)
-      /* The access card belongs to the mode being switched off. */
-      setDevAccessOpen(false)
-    }
-  }, [])
-
-  /* ---------------------------- developer mode access (email + approved PIN) */
-  const [devAccessOpen, setDevAccessOpen] = useState(false)
-
-  const openDevAccess = useCallback(() => setDevAccessOpen(true), [])
-  const closeDevAccess = useCallback(() => setDevAccessOpen(false), [])
-
-  /**
-   * Hands the interface over to Developer Mode.
-   *
-   * This performs no verification of its own, by design. It is only ever called
-   * once a server decision has come back - verifyDevPin(), which asks Postgres
-   * through public.verify_dev_pin() - so there is no route from this function to
-   * an unlocked editor that bypasses Postgres.
-   *
-   * Unlocking the interface is still not the same as being allowed to write.
-   * Saves continue to require a signed-in administrator session, which is what
-   * Row Level Security checks.
-   */
-  const completeDevUnlock = useCallback(async () => {
-    setPinAccepted(true)
-    setDevModeState(true)
-    saveDevMode(true)
-    setDevPanelOpen(true)
-
-    // Access gates the interface; the session is what authorises the write.
-    if (!session) {
-      toast.info('Access granted. Sign in as the administrator to save changes.')
-    }
-
-    return true
-  }, [session, toast])
-
-  const signIn = useCallback(
-    async (email, password) => {
-      const result = await signInAdmin(email, password)
-      if (result.ok) {
-        toast.success('Signed in as administrator. Changes will be saved to Supabase.')
-      }
-      return result
-    },
-    [toast],
-  )
-
-  const signOut = useCallback(async () => {
-    await signOutAdmin()
-    setPinAccepted(false)
-    setDevMode(false)
-    toast.info('Signed out. Developer Mode is off.')
-  }, [toast])
-
-  const openDevPanel = useCallback(() => {
-    setDevModeState(true)
-    saveDevMode(true)
-    setDevPanelOpen(true)
-  }, [])
-
-  const closeDevPanel = useCallback(() => setDevPanelOpen(false), [])
-
-  /* ------------------------------------------- "+ ADD" -> new experiment */
+  /* ======================================================================
+   * Editing requests - ONE shared entry point for every editor
+   * ====================================================================== */
   /*
-   * The public "+ ADD" button means "create a new experiment", which is an
-   * administrative action. It therefore has to pass the same authorisation as
-   * every other Developer Mode control.
+   * There is no prompt in the interface at all - no PIN, no Developer Mode, no
+   * sign-in form - so there is no client-side "unlocked" state to keep either.
+   * `requestEdit` does one thing: it records what the visitor asked to edit and
+   * opens the surface. That is all it has ever done at heart, and now it is all it
+   * does outright.
    *
-   * This counter is that request. A click bumps it; DevToolbar watches it and
-   * either opens the editor straight away (Developer Mode already on) or opens
-   * the EXISTING PIN card and remembers the request until the PIN is accepted.
+   * Nothing here decides whether a save may be sent. That is settled in the
+   * database, by Row Level Security, and the answer is reported honestly rather
+   * than hidden: see `persist` and `saveRemoteState`. Opening an editor therefore
+   * grants nothing, and needs to grant nothing, for it to be correct.
    *
-   * It is a counter rather than a boolean so two clicks are two requests, and it
-   * lives here rather than in a component so it survives the PIN card opening and
-   * closing. Nothing here grants access: `completeDevUnlock` still has to be
-   * called by the PIN card, and the server still verifies the PIN.
+   * Every entry point - "+ ADD", Student, Site - calls this, so there is one place
+   * that knows what the visitor wants to edit and one surface that opens.
    */
-  const [newExperimentRequest, setNewExperimentRequest] = useState(0)
 
-  const requestNewExperiment = useCallback(
-    () => setNewExperimentRequest((count) => count + 1),
-    [],
-  )
+  /* ------------------------------------------- what the visitor asked to edit */
+  /*
+   * A card's three-dot menu and the "+ ADD" button both end up here.
+   *
+   * One of:
+   *   { kind: 'experiments' }   the management list: edit, delete, add new
+   *   { kind: 'new-experiment' } a blank editor that creates nothing until saved
+   *   { kind: 'experiment',    experimentId }
+   *   { kind: 'student' }
+   *   { kind: 'site' }
+   *
+   * `seq` makes two identical clicks two distinct requests, so a second click is
+   * not swallowed as a repeat.
+   */
+  const [editRequest, setEditRequest] = useState(null)
 
-  /* Cleared once the editor has acted on it, so it cannot fire twice. */
-  const clearNewExperimentRequest = useCallback(
-    () => setNewExperimentRequest(0),
-    [],
+  /* Two identical clicks are two requests, never one repeated click. */
+  const requestSeq = useRef(0)
+
+  /** Puts a request in front of the editor surface and opens it. */
+  const requestEdit = useCallback((request) => {
+    requestSeq.current += 1
+    setEditRequest({ ...request, seq: requestSeq.current })
+    setEditorOpen(true)
+  }, [])
+
+  /* Cleared once the surface closes, so it cannot be replayed. */
+  const clearEditRequest = useCallback(() => setEditRequest(null), [])
+
+  /* ------------------------------------------- the editor surface */
+  const [editorOpen, setEditorOpen] = useState(false)
+
+  /*
+   * Closing the editor consumes the request with it.
+   *
+   * The request is deliberately NOT cleared when the panel opens: the panel derives
+   * which editor to render from it, so clearing it on open made the very first
+   * render correct and every render after it fall back to the default.
+   */
+  const closeEditor = useCallback(() => {
+    setEditorOpen(false)
+    clearEditRequest()
+  }, [clearEditRequest])
+
+  /*
+   * "+ ADD" opens the experiment MANAGEMENT panel.
+   *
+   * It deliberately does not create anything. The panel lists what already exists
+   * and offers Edit, Delete and "+ ADD NEW EXPERIMENT" separately, so opening it
+   * can never mutate the catalogue.
+   *
+   * Named here rather than called as a bare `requestEdit` at the call site, because
+   * `requestEdit` is the shared entry point for all three routes and this one is
+   * specifically "manage the catalogue".
+   */
+  const requestExperimentsManager = useCallback(
+    () => requestEdit({ kind: 'experiments' }),
+    [requestEdit],
   )
 
   /* ---------------------------------------------- deferred write flush */
   /*
-   * Completes a write that was refused only because no session existed yet.
+   * Completes a write that was never sent because there was no session.
    *
-   * Runs on the transition to signed-in, which is the one moment the condition
-   * can change. By then stateRef.current holds the newest document - the deferred
-   * snapshot is only a fallback for the case where the effect fires before any
-   * further edit - so what lands in the database is the current content and never
-   * an older version of it.
+   * Runs on the transition to a session the database accepts, which is the one
+   * moment the condition can change. By then stateRef.current holds the newest
+   * document - the deferred snapshot is only a fallback for the case where the
+   * effect fires before any further edit - so what lands in the database is the
+   * current content and never an older version of it.
    *
    * This is the same saveRemoteState call every other save makes, so it is
    * authorised by exactly the same RLS check. It grants no access, adds no
@@ -330,7 +307,7 @@ export function ContentProvider({ children }) {
 
     persist(stateRef.current, pending.message).then((result) => {
       if (result.ok) {
-        toast.success('Saved. The change made before signing in is now stored.')
+        toast.success('Saved. The change that was waiting to be stored has now been stored.')
       }
     })
   }, [session?.user, persist, toast])
@@ -371,11 +348,17 @@ export function ContentProvider({ children }) {
           successMessage: 'Changes saved successfully.',
         }),
 
-      addExperiment: () => {
-        const record = createEmptyExperiment(state.experiments.length)
-        commit((prev) => upsertExperiment(prev, record))
-        return record
-      },
+      /*
+       * A blank experiment record, built but NOT written anywhere.
+       *
+       * This is deliberately separate from creating one. "+ ADD NEW EXPERIMENT"
+       * has to open an empty form that creates nothing until it is saved, so the
+       * record cannot go through commit() here - that would publish it the moment
+       * the button was clicked. The id is minted now, so the draft the editor
+       * holds is the record that Save later inserts; nothing else has to change
+       * between opening the form and saving it.
+       */
+      beginExperimentDraft: () => createEmptyExperiment(state.experiments.length),
       saveExperiment: (experiment) =>
         commit((prev) => upsertExperiment(prev, experiment), {
           successMessage: 'Experiment saved.',
@@ -448,7 +431,7 @@ export function ContentProvider({ children }) {
 
   const value = useMemo(
     () => ({
-      /* institutional copy - seeded from config/site.js, editable in Developer Mode */
+      /* institutional copy - seeded from config/site.js, editable from the site menu */
       site: state.site,
       isDefaultLogo: state.site?.logo?.src === '/assets/mbu-logo.png',
 
@@ -461,30 +444,20 @@ export function ContentProvider({ children }) {
       searchExperiments: (query) => searchExperiments(experiments, query),
       storage,
 
-      /* developer mode */
-      devMode,
-      setDevMode,
-      devAccessOpen,
-      openDevAccess,
-      closeDevAccess,
-      completeDevUnlock,
-      isEditable: devMode,
-      devPanelOpen,
-      openDevPanel,
-      closeDevPanel,
-      /* "+ ADD" asks for a new experiment; see requestNewExperiment above. */
-      newExperimentRequest,
-      requestNewExperiment,
-      clearNewExperimentRequest,
+      /* the editor surface, and the one request that opens it */
+      editorOpen,
+      closeEditor,
+      /* the contextual request; see requestEdit above */
+      editRequest,
+      requestEdit,
+      clearEditRequest,
+      requestExperimentsManager,
 
       /* supabase */
       supabaseReady: remoteReady,
       sync,
       session,
       isAdmin,
-      pinAccepted,
-      signIn,
-      signOut,
       migrationPending,
       runMigration,
 
@@ -501,25 +474,15 @@ export function ContentProvider({ children }) {
       activeStudent,
       getExperimentById,
       storage,
-      devMode,
-      setDevMode,
-      devAccessOpen,
-      openDevAccess,
-      closeDevAccess,
-      completeDevUnlock,
-      devPanelOpen,
-      openDevPanel,
-      closeDevPanel,
-      /* "+ ADD" asks for a new experiment; see requestNewExperiment above. */
-      newExperimentRequest,
-      requestNewExperiment,
-      clearNewExperimentRequest,
+      editorOpen,
+      closeEditor,
+      editRequest,
+      requestEdit,
+      clearEditRequest,
+      requestExperimentsManager,
       sync,
       session,
       isAdmin,
-      pinAccepted,
-      signIn,
-      signOut,
       migrationPending,
       runMigration,
       status,

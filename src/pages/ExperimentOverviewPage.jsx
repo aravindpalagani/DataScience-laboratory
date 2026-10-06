@@ -1,6 +1,5 @@
 import { Link, Navigate, useParams } from 'react-router-dom'
-import { useExperiment, useContent } from '../store/ContentContext.jsx'
-import { DevBar } from '../components/dev/DevBar.jsx'
+import { useExperiment } from '../store/ContentContext.jsx'
 import HoverVideoPreview from '../components/HoverVideoPreview.jsx'
 import Icon from '../components/Icon.jsx'
 import RichContent from '../components/RichContent.jsx'
@@ -21,7 +20,6 @@ import { isPlaceholderUrl } from '../lib/youtube.js'
 export default function ExperimentOverviewPage() {
   const { experimentId } = useParams()
   const experiment = useExperiment(experimentId)
-  const { devMode, openDevPanel } = useContent()
 
   if (!experiment) return <Navigate to="/not-found" replace />
 
@@ -37,12 +35,6 @@ export default function ExperimentOverviewPage() {
 
   return (
     <>
-      {devMode && (
-        <DevBar onOpen={openDevPanel}>
-          <span className="dev-hint">{experiment.displayNumber}</span>
-        </DevBar>
-      )}
-
       <div className="page-head">
         <div className="page-head__text">
           <span className="badge badge--red">{experiment.displayNumber}</span>
@@ -162,7 +154,7 @@ export default function ExperimentOverviewPage() {
           so an experiment without them shows no empty or broken blocks.
           The original template URLs are still stored, but are recognised as
           placeholders rather than rendered as working links. */}
-      {(hasYouTube || hasGitHub || devMode) && (
+      {(hasYouTube || hasGitHub) && (
         <section className="resource" style={{ marginTop: 'var(--sp-8)' }}>
           {hasYouTube && (
             <>

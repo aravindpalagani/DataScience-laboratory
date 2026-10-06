@@ -1133,6 +1133,58 @@ mark {
   overflow-wrap: anywhere;
 }
 
+/* ==================================================================
+   Student profile links
+   ==================================================================
+
+   At the bottom of the ID card, above the decorative strip.
+
+   Only rendered when the student has at least one of the two URLs, and each
+   LinkField renders nothing without a URL, so an absent link never leaves an
+   empty gap or a dead anchor behind. The row is a plain flex line with the same
+   tokens as the rest of the card; the icons reuse the existing .link-field
+   treatment so LinkedIn and GitHub look like the rest of the product.
+   ================================================================== */
+.id-card__social {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-5) var(--sp-4);
+}
+
+.id-card__social .link-field {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+  text-decoration: none;
+  transition: border-color var(--dur-fast, 140ms) ease, background-color var(--dur-fast, 140ms) ease;
+}
+
+.id-card__social .link-field:hover {
+  border-color: var(--mbu-red-100);
+  background: var(--surface-2);
+}
+
+.id-card__social .link-field:focus-visible {
+  outline: 2px solid var(--mbu-red-600);
+  outline-offset: 2px;
+}
+
+.id-card__social .link-field__url {
+  /* A long profile URL must not stretch the card. */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* LinkedIn and GitHub marks, matched to the existing platform treatments. */
+.link-field__icon--linkedin {
+  color: #0a66c2;
+}
+
 .id-card__foot {
   display: flex;
   align-items: center;

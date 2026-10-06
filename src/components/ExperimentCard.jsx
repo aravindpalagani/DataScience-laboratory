@@ -6,9 +6,16 @@ import Icon from './Icon.jsx'
 /**
  * Catalogue card for one experiment.
  *
- * The whole card is a single link, which keeps the tab order to one stop per
- * experiment instead of several nested interactive elements. The poster is
- * lazy-loaded because a full catalogue shows several of these at once.
+ * The card is a single link, which keeps the tab order to one stop per experiment
+ * instead of several nested interactive elements. The poster is lazy-loaded
+ * because a full catalogue shows several of these at once.
+ *
+ * There is deliberately no menu button on this card and no edit control inside it.
+ * A catalogue card is the most-clicked thing on the page, so anything added to it
+ * is something every visitor sees and every reader has to tab past; experiment
+ * management lives in one place instead, reached from "+ ADD" on the Experiments
+ * section. The card is therefore unchanged from its original form: one link, one
+ * tab stop, one purpose.
  */
 export default function ExperimentCard({ experiment, terms = [], isAdded = false }) {
   return (

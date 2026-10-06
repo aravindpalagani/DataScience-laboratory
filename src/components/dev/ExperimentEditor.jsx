@@ -27,21 +27,48 @@ const clone = (value) =>
     : JSON.parse(JSON.stringify(value))
 
 /*
- * `createNew` is the "+ ADD" button asking for a blank experiment. It runs the
- * same startNew() the "Add experiment" button in the list below runs, so there is
- * one code path for creating an experiment and therefore one set of behaviour.
+ * One editor, two ways in, and no second component.
  *
- * Nothing else about this component changes: the top Save is untouched, the field
- * set is untouched, and a new experiment is a normal record that behaves exactly
- * like the existing ones once saved.
+ *   editExperimentId the one record a contextual menu chose
+ *   createNew        a blank form that creates nothing until it is saved
+ *
+ * Rendered with neither, it shows the management list - which is what "+ ADD"
+ * opens. The list, the fields, the validation, the Save button, the Cancel button
+ * and the delete confirmation are all the pieces that were already here.
  */
-export default function ExperimentEditor({ onSaved, createNew = false, onCreateNewHandled }) {
-  const { experiments, addExperiment, saveExperiment, deleteExperiment, moveExperiment } =
+export default function ExperimentEditor({
+  onSaved,
+  createNew = false,
+  onCreateNewHandled,
+  editExperimentId = null,
+  focusSectionId = null,
+}) {
+  const { experiments, beginExperimentDraft, saveExperiment, deleteExperiment, moveExperiment } =
     useContent()
 
   const [openId, setOpenId] = useState(null)
   const [draft, setDraft] = useState(null)
   const [confirming, setConfirming] = useState(null)
+
+  /*
+   * True while the open draft is a brand-new experiment that has not been saved.
+   *
+   * It is the flag that separates "editing a record that already exists" from
+   * "holding a record that exists nowhere yet", and it is what makes the two cases
+   * behave differently in the only way they need to: change detection and
+   * numbering.
+   */
+  const [isNew, setIsNew] = useState(false)
+
+  /*
+   * The pristine copy the draft started from, for the new-experiment case only.
+   *
+   * An unsaved experiment has no counterpart in the store to compare against, so
+   * the blank record it was built from is kept here instead. Change detection is
+   * then the same JSON comparison used everywhere else, and an untouched empty
+   * form correctly reports no changes.
+   */
+  const [baseline, setBaseline] = useState(null)
 
   /*
    * Errors for the TOP Save button, exactly as before: set on save, cleared on
@@ -53,36 +80,65 @@ export default function ExperimentEditor({ onSaved, createNew = false, onCreateN
 
   /* The experiment currently being edited, for change detection. */
   const original = useMemo(
-    () => experiments.find((experiment) => experiment.id === openId) || null,
-    [experiments, openId],
+    () => (isNew ? null : experiments.find((experiment) => experiment.id === openId) || null),
+    [experiments, openId, isNew],
   )
 
   // A deleted-elsewhere experiment should not leave a stale editor open.
   useEffect(() => {
-    if (openId && !original) {
+    if (openId && !isNew && !original) {
       setOpenId(null)
       setDraft(null)
+      setBaseline(null)
     }
-  }, [openId, original])
+  }, [openId, original, isNew])
 
   const startEdit = (experiment) => {
     setOpenId(experiment.id)
     setDraft(clone(experiment))
+    setIsNew(false)
+    setBaseline(null)
     setErrors({})
   }
 
+  /*
+   * Opened straight onto one record by a contextual menu.
+   *
+   * `editExperimentId` is the experiment whose card the visitor chose. Opening on
+   * mount is what makes "Experiment \u22ee -> Edit" land on the form rather than on
+   * the list, and it reuses startEdit unchanged rather than adding a second way in.
+   *
+   * The effect is guarded by openId being null when the panel is not asking for a
+   * specific record, and `handledOpenRef` makes it exactly-once so React StrictMode
+   * cannot open two drafts.
+   */
+  const handledOpenRef = useRef(null)
+  useEffect(() => {
+    if (!editExperimentId) return
+    if (handledOpenRef.current === editExperimentId) return
+    handledOpenRef.current = editExperimentId
+
+    const target = experiments.find((experiment) => experiment.id === editExperimentId)
+    if (target) startEdit(target)
+  }, [editExperimentId, experiments])
+
+  /*
+   * Opens a BLANK form. It creates nothing.
+   *
+   * The record is built from the store's own counter so its final number will be
+   * right, but it is never committed here, so it is not in the catalogue, not in
+   * the local cache, and not in Supabase until Save. Closing this form therefore
+   * leaves the catalogue exactly as it was - which is the whole point of routing
+   * "+ ADD" through a management list instead of straight to a new record.
+   */
   const startNew = () => {
-    const record = addExperiment()
-    // addExperiment persists immediately so it appears on the site at once;
-    // open it straight into the editor.
+    const blank = beginExperimentDraft()
+    const record = normaliseExperiment(blank, experiments.length)
     setOpenId(record.id)
-    setDraft(clone(normaliseExperiment(record, experiments.length)))
+    setDraft(clone(record))
+    setIsNew(true)
+    setBaseline(clone(record))
     setErrors({})
-    /*
-     * Confirm the addition. Only reached once addExperiment() has actually
-     * returned a record, so this cannot fire for a cancelled or failed add.
-     */
-    if (record?.id) setAdded(true)
   }
 
   /*
@@ -115,7 +171,33 @@ export default function ExperimentEditor({ onSaved, createNew = false, onCreateN
     onCreateNewHandled?.()
   }, [createNew, onCreateNewHandled])
 
-  const dirty = draft && original && JSON.stringify(draft) !== JSON.stringify(original)
+  /*
+   * Bring the requested part into view.
+   *
+   * Every part's fields live in one stacked card, so "Part \u22ee -> Edit Part" would
+   * otherwise open the right experiment and leave the visitor to hunt for the part.
+   * Scrolling is done in an effect after paint because the block only exists once
+   * the draft is open.
+   */
+  const partAnchorId = focusSectionId ? `edit-part-${focusSectionId}` : null
+  useEffect(() => {
+    if (!partAnchorId || !draft) return undefined
+
+    const frame = requestAnimationFrame(() => {
+      document.getElementById(partAnchorId)?.scrollIntoView({ block: 'start' })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [partAnchorId, draft])
+
+  /*
+   * Change detection, one comparison for both cases.
+   *
+   * An existing record is compared with the store's copy. A new one is compared
+   * with the blank record it started from, so Save enables the moment the form is
+   * actually filled in and stays disabled while it is untouched.
+   */
+  const reference = original || baseline
+  const dirty = Boolean(draft) && Boolean(reference) && JSON.stringify(draft) !== JSON.stringify(reference)
 
   useUnsavedChangesWarning(Boolean(dirty), 'You have unsaved experiment changes.')
 
@@ -177,17 +259,41 @@ export default function ExperimentEditor({ onSaved, createNew = false, onCreateN
       ...record
     } = draft
 
+    /*
+     * New experiments are appended, so their number is the list length plus one.
+     * An existing record keeps its current position, which is what makes deleting
+     * the middle experiment renumber the rest.
+     */
+    const index = experiments.findIndex((e) => e.id === draft.id)
+
     saveExperiment({
       ...record,
-      experimentNumber: (experiments.findIndex((e) => e.id === draft.id) + 1),
+      experimentNumber: index === -1 ? experiments.length + 1 : index + 1,
     })
+    /*
+     * Confirm the addition here rather than when the form was opened: for a
+     * brand-new experiment the thing being announced is the save, and it must not
+     * be announced for a draft that was opened and then cancelled.
+     */
+    if (isNew) setAdded(true)
     setOpenId(null)
     setDraft(null)
+    setBaseline(null)
+    setIsNew(false)
   }
 
+  /*
+   * Closing the form without saving.
+   *
+   * For a brand-new experiment this is the interesting path: the draft existed
+   * only in this component's state, so discarding it discards the whole thing.
+   * Nothing was committed, so there is nothing to undo.
+   */
   const cancel = () => {
     setOpenId(null)
     setDraft(null)
+    setBaseline(null)
+    setIsNew(false)
     setErrors({})
   }
 
@@ -247,22 +353,32 @@ export default function ExperimentEditor({ onSaved, createNew = false, onCreateN
 
   return (
     <div className="dev-stack">
-      {/* ---------------------------------------------- list + add */}
-      <section className="dev-card">
+      {/*
+       * ---------------------------------------------- the management list
+       *
+       * This card is what "+ ADD" opens. It is a list of what already exists,
+       * with Edit and Delete on every row, and it is inert on its own: rendering
+       * it performs no writes at all. That is why opening "+ ADD" can never create
+       * a placeholder, bump a count, or touch the catalogue - the only buttons
+       * here that change anything are Edit, Delete, the reorder pair, and the add
+       * button, and the add button only opens an empty form.
+       */}
+      <section className="dev-card" aria-label="Experiment list">
         <div className="dev-card__head">
           <h3 className="dev-card__title">Experiments</h3>
           <div className="dev-card__actions">
             <span className="badge badge--navy">{experiments.length}</span>
             <button type="button" className="btn btn--primary" onClick={startNew}>
               <Icon name="plus" size={16} />
-              Add experiment
+              + Add new experiment
             </button>
           </div>
         </div>
 
         {experiments.length === 0 ? (
           <p className="dev-empty-note">
-            No experiments. Use “Add experiment” to create one — the site will show only what you add.
+            No experiments. Use “+ Add new experiment” to create one — the site will show only what
+            you add.
           </p>
         ) : (
           <div className="dev-lines">
@@ -466,7 +582,7 @@ export default function ExperimentEditor({ onSaved, createNew = false, onCreateN
              *
              * Both are uploads, never typed names: the admin picks a file and
              * the real filename is preserved for the public download. These
-             * controls exist only inside Developer Mode.
+             * controls exist only inside the editor panel.
              */}
             <FileButton
               label="Experiment File"
@@ -617,7 +733,13 @@ export default function ExperimentEditor({ onSaved, createNew = false, onCreateN
             {(draft.sections || []).map((section, index) => {
               const letter = String.fromCharCode(65 + (index < 26 ? index : 0))
               return (
-                <div className="dev-card dev-card--plain" key={section.id}>
+                <div
+                  className="dev-card dev-card--plain"
+                  key={section.id}
+                  /* Anchor for "Part \u22ee": lets the panel scroll to this part.
+                     Not a visible change - it adds no style and no label. */
+                  id={`edit-part-${section.id}`}
+                >
                   <div className="dev-card__head">
                     <h4 className="dev-card__title">
                       Part {letter} — {section.sectionTitle || 'Untitled'}

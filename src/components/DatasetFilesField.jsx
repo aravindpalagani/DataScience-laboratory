@@ -3,7 +3,7 @@ import FileButton from './FileButton.jsx'
 import Icon from './Icon.jsx'
 
 /**
- * A PART's dataset files, in Developer Mode.
+ * A PART's dataset files, in the editor.
  *
  * A part can hold any number of datasets - there is no cap, because a cap would
  * silently drop a file someone believed they had uploaded.
@@ -16,7 +16,7 @@ import Icon from './Icon.jsx'
  *
  * Removing deletes the object from the bucket as well as dropping it from the
  * record, so a removed dataset is not left behind consuming storage. That is why
- * this component is Developer-Mode-only: it is the one place a stored object can
+ * this component is editor-only: it is the one place a stored object can
  * be destroyed, and it never renders on a public page.
  */
 export default function DatasetFilesField({ label, uploadLabel, files, onChange }) {

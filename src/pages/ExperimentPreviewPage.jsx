@@ -1,6 +1,5 @@
 import { Navigate, useParams } from 'react-router-dom'
 import { useExperiment, useContent } from '../store/ContentContext.jsx'
-import { DevBar } from '../components/dev/DevBar.jsx'
 import { overviewPath } from '../components/ContextBar.jsx'
 import HoverVideoPreview from '../components/HoverVideoPreview.jsx'
 import Icon from '../components/Icon.jsx'
@@ -16,7 +15,6 @@ import { Link } from 'react-router-dom'
 export default function ExperimentPreviewPage() {
   const { experimentId } = useParams()
   const experiment = useExperiment(experimentId)
-  const { devMode, openDevPanel } = useContent()
 
   if (!experiment) return <Navigate to="/not-found" replace />
 
@@ -24,12 +22,6 @@ export default function ExperimentPreviewPage() {
 
   return (
     <>
-      {devMode && (
-        <DevBar onOpen={openDevPanel}>
-          <span className="dev-hint">{experiment.displayNumber}</span>
-        </DevBar>
-      )}
-
       <div className="page-head">
         <div className="page-head__text">
           <span className="badge badge--red">{experiment.displayNumber}</span>

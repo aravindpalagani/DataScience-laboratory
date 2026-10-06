@@ -148,7 +148,7 @@ export async function deleteAsset(url) {
  * Same bucket, same client, same RLS as every other asset in this project:
  * nothing new is created and no policy is loosened. Because it is the existing
  * browser client, the write is authorised exactly as the app's other uploads are,
- * and this function is only ever called from Developer Mode.
+ * and this function is only ever called from the editor.
  *
  * @returns {Promise<{ok: boolean, url?: string, name?: string, size?: number,
  *                    message?: string}>}

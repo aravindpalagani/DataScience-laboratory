@@ -32,7 +32,13 @@ import { join } from 'node:path'
 
 import { chromium } from 'playwright'
 
-import { stubAdminAccess, stubContent } from './fixtures.mjs'
+import {
+  authControls,
+  openExperimentEditor,
+  openExperimentsManager,
+  stubAdminAccess,
+  stubContent,
+} from './fixtures.mjs'
 
 const BASE = process.env.BASE_URL || 'http://localhost:5173'
 const SHOTS = join(process.cwd(), 'work', 'shots-part-videos')
@@ -357,8 +363,15 @@ console.log('\n6. A public part page shows its own video only')
 
   const seen = []
   for (const part of expected) {
-    await page.goto(`${BASE}/experiments/exp-02/sections/${part.id}`, { waitUntil: 'networkidle' })
-    await page.locator('.part-video').first().waitFor({ timeout: 20000 })
+    /*
+     * `domcontentloaded` rather than `networkidle`: these part pages embed YouTube, so
+     * "idle" means "until every external embed has finished", which depends on a
+     * network this suite cannot stub. The part's own video is what is being checked,
+     * so that is what is waited for.
+     */
+    await page.goto(`${BASE}/experiments/exp-02/sections/${part.id}`,
+      { waitUntil: 'domcontentloaded', timeout: 60000 })
+    await page.locator('.part-video').first().waitFor({ timeout: 45000 })
 
     let got = ''
     let correct = false
@@ -425,8 +438,15 @@ console.log('\n8. YouTube is kept separately, and an unusable link is not mounte
     })
   })
 
-  await page.goto(`${BASE}/experiments/exp-02/sections/introduction`, { waitUntil: 'networkidle' })
-  await page.locator('.part-video').first().waitFor({ timeout: 20000 })
+  /*
+   * This page embeds YouTube, so it waits on a network this suite cannot stub.
+   * `networkidle` therefore means "until every external embed has settled", which is
+   * both slower than the navigation and dependent on someone else's uptime. The
+   * element this section is about is the honest thing to wait for.
+   */
+  await page.goto(`${BASE}/experiments/exp-02/sections/introduction`,
+    { waitUntil: 'domcontentloaded', timeout: 60000 })
+  await page.locator('.part-video').first().waitFor({ timeout: 45000 })
   await page.locator('.part-video .yt__poster').click().catch(() => {})
   await page.waitForTimeout(800)
   const src = (await page.locator('.part-video iframe').getAttribute('src').catch(() => '')) || ''
@@ -446,8 +466,15 @@ console.log('\n8. YouTube is kept separately, and an unusable link is not mounte
     })
   })
 
-  await page.goto(`${BASE}/experiments/exp-02/sections/introduction`, { waitUntil: 'networkidle' })
-  await page.locator('.part-video').first().waitFor({ timeout: 20000 })
+  /*
+   * This page embeds YouTube, so it waits on a network this suite cannot stub.
+   * `networkidle` therefore means "until every external embed has settled", which is
+   * both slower than the navigation and dependent on someone else's uptime. The
+   * element this section is about is the honest thing to wait for.
+   */
+  await page.goto(`${BASE}/experiments/exp-02/sections/introduction`,
+    { waitUntil: 'domcontentloaded', timeout: 60000 })
+  await page.locator('.part-video').first().waitFor({ timeout: 45000 })
   check('8 an invalid YouTube link does not mount a player',
     (await page.locator('.part-video iframe').count()) === 0)
   check('8 and it falls back to the honest empty state',
@@ -455,14 +482,14 @@ console.log('\n8. YouTube is kept separately, and an unusable link is not mounte
 }
 
 /* ========================================================================== */
-/*  11 + 13. Developer Mode gives every part its own video control            */
+/*  11 + 13. The experiment editor gives every part its own video control     */
 /* ========================================================================== */
-console.log('\n11 + 13. Developer Mode gives each part its own video control')
+console.log('\n11 + 13. The editor gives each part its own video control')
 
 {
   await dismissPanel()
   await page.goto(`${BASE}/`, { waitUntil: 'networkidle' })
-  await page.locator('.dev-toggle').waitFor({ timeout: 20000 })
+  await page.locator('.uni-card__menu .ctx-menu__trigger').waitFor({ timeout: 20000 })
 
   /* ---- a visitor gets nothing ---- */
   const writesBefore = contentWrites
@@ -471,28 +498,25 @@ console.log('\n11 + 13. Developer Mode gives each part its own video control')
   check('11 a visitor has no part video editor',
     (await page.locator('.part-video-field').count()) === 0)
 
-  /* ---- PIN, exactly as before ---- */
-  await page.locator('.dev-toggle').click()
-  await page.locator('#dev-access-pin').waitFor({ timeout: 15000 })
-  check('11 Developer Mode still asks for a PIN and nothing else',
-    (await page.locator('#dev-access-pin').count()) === 1 &&
-      (await page.locator('#dev-access-email').count()) === 0 &&
-      (await page.locator('#dev-access-otp').count()) === 0)
-
-  await page.locator('#dev-access-pin').fill('000000')
-  await page.locator('.dev-access__card button', { hasText: 'Unlock Developer Mode' }).click()
-  await page.locator('.dev-toggle.is-on').waitFor({ timeout: 25000 })
+  /* ---- the panel opens with nothing to unlock ---- */
+  await page.locator('.uni-card__menu .ctx-menu__trigger').click()
+  await page.locator('.ctx-menu__item', { hasText: 'Edit site content' }).click()
+  await page.locator('.dev-panel').waitFor({ timeout: 25000 })
   await page.waitForTimeout(1200)
-  check('11 the PIN unlocks Developer Mode', (await page.locator('.dev-toggle.is-on').count()) === 1)
+  check('11 the panel opens from a card menu with no credential control at all',
+    (await authControls(page)).length === 0, (await authControls(page)).join(', '))
+  check('11 the panel is open', (await page.locator('.dev-panel').count()) === 1)
 
+  /* Part videos live in the experiment editor, reached from "+ ADD". */
   await dismissPanel()
-  await page.locator('.dev-ribbon button', { hasText: 'Manage content' }).click()
-  await page.locator('.dev-panel').waitFor({ timeout: 15000 })
+  await openExperimentsManager(page)
   await page.waitForTimeout(800)
 
   const panel = page.locator('.dev-panel__body')
-  await panel.locator('.dev-line').filter({ hasText: 'Exploratory Data Analysis' })
+  await panel.locator('section[aria-label="Experiment list"] .dev-line')
+    .filter({ hasText: 'Exploratory Data Analysis' })
     .locator('button', { hasText: 'Edit' }).first().click()
+  await panel.locator('section[aria-label="Experiment details"]').waitFor({ timeout: 20000 })
   await panel.locator('section[aria-label="Parts, videos, code and results"]').waitFor({ timeout: 15000 })
   await page.waitForTimeout(900)
 
@@ -541,9 +565,9 @@ console.log('\n11 + 13. Developer Mode gives each part its own video control')
 
   await dismissPanel()
   await page.goto(`${BASE}/`, { waitUntil: 'networkidle' })
-  await page.locator('.dev-toggle').waitFor({ timeout: 20000 })
-  await page.locator('.dev-ribbon button', { hasText: 'Manage content' }).click()
-  await page.locator('.dev-panel').waitFor({ timeout: 15000 })
+  await page.locator('.uni-card__menu .ctx-menu__trigger').waitFor({ timeout: 20000 })
+  await dismissPanel()
+  await openExperimentEditor(page, 0)
   await page.waitForTimeout(800)
   await page.locator('.dev-panel__body').locator('.dev-line')
     .filter({ hasText: 'Exploratory Data Analysis' })

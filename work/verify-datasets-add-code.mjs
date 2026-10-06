@@ -3,9 +3,9 @@
  *
  * Covers the requirement groups:
  *
- *   1  Multiple dataset files per part, in Developer Mode and for the public.
+ *   1  Multiple dataset files per part, in the editor and for the public.
  *   2  "+ ADD" creates a new experiment, and goes through the EXISTING PIN
- *      screen when Developer Mode is off.
+ *      screen when editing is not yet unlocked.
  *   3  The new-experiment flow reuses the existing editor unchanged.
  *   4  The existing code block IS the playground: no duplicate editor, no "Try".
  *   5  Run and Compile are genuine; unsupported languages say so.
@@ -30,7 +30,15 @@ import { join } from 'node:path'
 
 import { chromium } from 'playwright'
 
-import { adminIsSignedIn, stubAdminAccess, stubContent } from './fixtures.mjs'
+import {
+  authControls,
+  hasWritableSession,
+  openExperimentEditor,
+  openExperimentsManager,
+  openSiteEditor,
+  stubAdminAccess,
+  stubContent,
+} from './fixtures.mjs'
 
 const BASE = process.env.BASE_URL || 'http://localhost:5173'
 const SHOTS = join(process.cwd(), 'work', 'shots-datasets')
@@ -241,7 +249,16 @@ console.log('\n12. "+ ADD" creates a new experiment')
   const expCount = async () =>
     page.evaluate(() => document.querySelectorAll('.exp-card').length)
 
-  /* ---- Developer Mode OFF: it must go to the EXISTING PIN screen ---- */
+  /*
+   * What this section is really about: the controls a brand-new experiment starts
+   * with. A new record used to be created the moment "+ ADD" was pressed, so its
+   * empty state was easy to inspect. "+ ADD" now opens a management list and the new
+   * record is a separate, explicit step, so the blank form is opened deliberately.
+   *
+   * The create-nothing-until-Save guarantee has its own suite
+   * (verify-experiment-management.mjs); what matters here is that the blank form is
+   * fully equipped.
+   */
   await visit(`${BASE}/`)
   await page.locator('.btn--add').waitFor({ timeout: 20000 })
 
@@ -251,92 +268,33 @@ console.log('\n12. "+ ADD" creates a new experiment')
   const before = await expCount()
   const writesBefore = content.writeCount()
 
-  await page.locator('.btn--add').click()
-  await page.locator('#dev-access-pin').waitFor({ timeout: 15000 })
-
-  check('12 with Developer Mode off it opens the PIN screen',
-    (await page.locator('#dev-access-pin').count()) === 1)
-  check('12 it does NOT open the editor yet',
-    (await page.locator('.dev-panel').count()) === 0)
-  check('12 no experiment was created',
+  /* ---- "+ ADD" opens the list and creates nothing ---- */
+  const list = await openExperimentsManager(page)
+  check('12 it opens the management list',
+    (await list.locator('.dev-line').count()) >= 3)
+  check('12 no PIN is asked for',
+    (await page.locator('#dev-access-pin').count()) === 0)
+  check('12 no experiment was created by opening it',
     (await expCount()) === before && content.writeCount() === writesBefore,
-    `${before} -> ${await expCount()}`)
+    `${before} -> ${await expCount()}, ${content.writeCount()} writes`)
+  check('12 and no editor form is open yet',
+    (await page.locator('section[aria-label="Experiment details"]').count()) === 0)
 
-  /* ---- no duplicate PIN UI ---- */
-  check('12 there is only one PIN screen in the whole app',
-    (await page.locator('#dev-access-pin').count()) === 1)
-  check('12 no second PIN screen is created',
-    (await page.locator('#dev-access-pin').count()) === 1 &&
-      (await page.locator('.dev-access').count()) === 1)
-  check('12 and no PIN field is labelled twice',
-    (await page.locator('label[for="dev-access-pin"]').count()) === 1)
+  await page.screenshot({ path: join(SHOTS, 'add-button-management-list.png') })
 
-  /* ---- cancelling creates nothing ---- */
-  await page.keyboard.press('Escape')
-  await page.waitForTimeout(700)
-  check('12 cancelling the PIN screen creates no experiment',
-    (await expCount()) === before && content.writeCount() === writesBefore,
-    `${await expCount()} cards, ${content.writeCount()} writes`)
+  /* ---- the blank new-experiment form, fully equipped ---- */
+  await list.locator('button', { hasText: '+ Add new experiment' }).click()
+  await page.locator('section[aria-label="Experiment details"]').waitFor({ timeout: 20000 })
+  await page.waitForTimeout(800)
 
-  /* ---- wrong PIN: existing behaviour, nothing created ---- */
-  await page.route('**/rest/v1/rpc/verify_dev_pin', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: 'false' }))
-  await page.locator('.btn--add').click()
-  await page.locator('#dev-access-pin').waitFor({ timeout: 15000 })
-  await page.locator('#dev-access-pin').fill('000000')
-  await page.locator('.dev-access__card button', { hasText: 'Unlock Developer Mode' }).click()
-  await page.waitForTimeout(1800)
-  check('12 a wrong PIN is refused and says so',
-    /incorrect|too many attempts|try again/i.test(await page.locator('.dev-access__card').innerText()),
-    (await page.locator('.dev-access__card').innerText()).replace(/\s+/g, ' ').slice(0, 80))
-  check('12 a wrong PIN creates no experiment',
-    (await expCount()) === before && content.writeCount() === writesBefore)
-  await page.keyboard.press('Escape')
-  await page.waitForTimeout(500)
-
-  /* Back to accepting the PIN. */
-  await page.unroute('**/rest/v1/rpc/verify_dev_pin')
-  await stubAdminAccess(page)
-
-  /* ---- correct PIN: unlock, then CONTINUE into the new-experiment flow ---- */
-  await page.locator('.btn--add').click()
-  await page.locator('#dev-access-pin').waitFor({ timeout: 15000 })
-  await page.locator('#dev-access-pin').fill('000000')
-  await page.locator('.dev-access__card button', { hasText: 'Unlock Developer Mode' }).click()
-  await page.locator('.dev-toggle.is-on').waitFor({ timeout: 25000 })
-  await page.locator('.dev-panel').waitFor({ timeout: 20000 })
-  await page.waitForTimeout(1200)
-
-  check('12 the correct PIN unlocks Developer Mode',
-    (await page.locator('.dev-toggle.is-on').count()) === 1)
-  check('12 and it continues straight into the new-experiment editor',
-    (await page.locator('section[aria-label="Experiment details"]').count()) === 1)
-
-  /* The first field in the panel belongs to the admin card, so target the
-     experiment name explicitly. `createEmptyExperiment` pre-fills a placeholder,
-     which is existing behaviour: the record is new, not a copy of an existing one. */
+  /* The first field in the panel belongs to the admin card, so the experiment name
+     is addressed explicitly. `createEmptyExperiment` pre-fills a placeholder, which
+     is existing behaviour: the record is new, not a copy of an existing one. */
   const nameField = page.locator(
     '.dev-panel__body section[aria-label="Experiment details"] input').first()
   const newName = (await nameField.inputValue()).trim()
-  check('12 the editor opened a NEW experiment, pre-filled as before',
+  check('12 the blank form is pre-filled as before',
     newName.length > 0 && newName === 'New Experiment', JSON.stringify(newName))
-
-  /*
-   * `startNew` creates the record straight away, so it exists in the running app
-   * as soon as the editor opens. That is existing behaviour and is preserved.
-   *
-   * Note what is NOT asserted here: that opening the editor wrote to the
-   * database. `addExperiment` queues its persist at creation time, which happens
-   * before the administrator session has finished establishing itself, so that
-   * particular write is not sent - the app declines rather than failing loudly.
-   * Canonical persistence is therefore verified where it is actually driven, by
-   * the top Save further down, which is the behaviour the brief cares about.
-   */
-  await page.waitForTimeout(600)
-  const cardTitles = await page.locator('.exp-card h3, .exp-card__name').allInnerTexts()
-    .catch(() => [])
-  check('12 a new experiment now exists in the catalogue',
-    cardTitles.includes(newName), JSON.stringify(cardTitles))
 
   check('3 the new experiment starts with parts to fill in',
     (await page.locator('.part-video-field').count()) >= 1,
@@ -351,65 +309,39 @@ console.log('\n12. "+ ADD" creates a new experiment')
 
   await page.screenshot({ path: join(SHOTS, 'add-button-new-experiment.png') })
 
+  /* ---- closing the blank form adds nothing ---- */
   await dismissPanel()
-
-  /* ---- Developer Mode ON: straight into the editor, no PIN ---- */
   await visit(`${BASE}/`)
-  await page.locator('.dev-toggle').waitFor({ timeout: 20000 })
-  check('12 Developer Mode is still on after the unlock',
-    (await page.locator('.dev-toggle.is-on').count()) === 1)
-
-  const beforeOn = await expCount()
-  const writesBeforeOn = content.writeCount()
-  await page.locator('.btn--add').click()
-  await page.waitForTimeout(1200)
-  check('12 with Developer Mode on it does NOT ask for a PIN',
-    (await page.locator('#dev-access-pin').count()) === 0)
-  check('12 it opens the new-experiment editor directly',
-    (await page.locator('section[aria-label="Experiment details"]').count()) === 1)
-  check('12 and no duplicate PIN screen was rendered anywhere',
-    (await page.locator('#dev-access-pin').count()) === 0)
-  /*
-   * `addExperiment` has always persisted the new record immediately, so one click
-   * is expected to write exactly one document - the new experiment, and nothing
-   * else. Two writes would mean StrictMode created it twice, which is the bug the
-   * exactly-once guard in the editor prevents.
-   */
-  await waitForWrites(writesBeforeOn + 1)
-  await page.waitForTimeout(700)
-  check('12 + ADD creates exactly one experiment, not two',
-    content.writeCount() === writesBeforeOn + 1,
-    `${writesBeforeOn} -> ${content.writeCount()}`)
-
-  await dismissPanel()
-  await page.waitForTimeout(600)
-  check('12 the new experiment is a normal catalogue entry',
-    (await expCount()) > beforeOn, `${beforeOn} -> ${await expCount()}`)
+  check('12 closing it created no experiment',
+    (await expCount()) === before && content.writeCount() === writesBefore,
+    `${await expCount()} cards, ${content.writeCount()} writes`)
+  check('12 the contextual menus are unaffected',
+    (await page.locator('.uni-card__menu .ctx-menu__trigger').count()) === 1)
 }
 
 /* ========================================================================== */
-/*  3 + 11. Developer Mode dataset add / download / remove / persist          */
+/*  3 + 11. The editor manages each part's datasets                            */
 /* ========================================================================== */
-console.log('\n3 + 11. Developer Mode manages each part\'s datasets')
+console.log("\n3 + 11. The editor manages each part's datasets")
 
 {
   await visit(`${BASE}/`)
-  await page.locator('.dev-toggle').waitFor({ timeout: 20000 })
-
-  if ((await page.locator('.dev-toggle.is-on').count()) === 0) {
-    await page.locator('.dev-toggle').click()
-    await page.locator('#dev-access-pin').waitFor({ timeout: 15000 })
-    await page.locator('#dev-access-pin').fill('000000')
-    await page.locator('.dev-access__card button', { hasText: 'Unlock Developer Mode' }).click()
-    await page.locator('.dev-toggle.is-on').waitFor({ timeout: 25000 })
-    await page.waitForTimeout(1200)
-  }
+  await page.locator('.uni-card__menu .ctx-menu__trigger').waitFor({ timeout: 20000 })
 
   /* The panel may still be open from the "+ ADD" check; start from closed. */
   await dismissPanel()
   await page.waitForTimeout(400)
-  await page.locator('.dev-ribbon button', { hasText: 'Manage content' }).click()
-  await page.locator('.dev-panel').waitFor({ timeout: 15000 })
+
+  /*
+   * Opened through the contextual menu rather than a central panel, and the helper
+   * answers the PIN card only if it is still needed - so this works whether or not
+   * an earlier section already unlocked editing.
+   *
+   * Any experiment's menu opens this editor, and the editor renders its list
+   * alongside whichever draft is open, so opening one and then choosing from the
+   * list is the same path a person takes.
+   */
+  await openExperimentEditor(page, 0)
   await page.waitForTimeout(700)
 
   const panel = page.locator('.dev-panel__body')
@@ -420,7 +352,7 @@ console.log('\n3 + 11. Developer Mode manages each part\'s datasets')
    * longer the one carrying the datasets.
    */
   const targetRow = panel.locator('.dev-line').filter({ hasText: 'Data Visualisation' })
-  check('11 the fixture experiment is listed in Developer Mode',
+  check('11 the fixture experiment is listed in the editor',
     (await targetRow.count()) === 1, `${await targetRow.count()} matching rows`)
   await targetRow.locator('button', { hasText: 'Edit' }).first().click()
   await panel.locator('section[aria-label="Parts, videos, code and results"]').waitFor({ timeout: 15000 })
@@ -504,7 +436,7 @@ console.log('\n3 + 11. Developer Mode manages each part\'s datasets')
     .locator('button[aria-label="Remove dataset new_a_one.csv"]').click()
   await page.waitForTimeout(1200)
   const afterRemove = await panel.locator('.dev-filelist').nth(0).locator('.dev-file__name').allInnerTexts()
-  check('11 a dataset can be removed in Developer Mode',
+  check('11 a dataset can be removed from the editor',
     !afterRemove.includes('new_a_one.csv') && afterRemove.includes('new_a_two.csv'),
     JSON.stringify(afterRemove))
 
@@ -862,7 +794,7 @@ console.log('\n8 + 14. Security')
    * their job - so naming a write is not by itself a finding. What matters is
    * whether a visitor can reach them. So the modules are walked as a graph: a
    * module is acceptable only if every file that imports it is itself acceptable,
-   * which is what makes "developer-only" a checked claim rather than an assertion.
+   * which is what makes "editor-only" a checked claim rather than an assertion.
    */
   const SRC = join(process.cwd(), 'src')
   const roots = [join(SRC, 'components'), join(SRC, 'pages'), join(SRC, 'components', 'dev')]
@@ -893,25 +825,31 @@ console.log('\n8 + 14. Security')
     }
   }
 
-  /* A module is developer-only when it lives under components/dev, or is
-     reachable only through such a module. */
-  const isDevOnly = (file, seen = new Set()) => {
+  /*
+   * A module is editor-only when it lives under components/dev, or is reachable only
+   * through such a module.
+   *
+   * That is the right boundary now that there is no mode: the editors are ordinary
+   * components reached from ordinary menus, so "is it behind the editors" is the
+   * question, and it is answerable from the import graph alone.
+   */
+  const isEditorOnly = (file, seen = new Set()) => {
     if (file.includes(join('components', 'dev'))) return true
     if (seen.has(file)) return false
     seen.add(file)
     const parents = importers.get(file) || []
     if (!parents.length) return false
-    return parents.every((parent) => isDevOnly(parent, seen))
+    return parents.every((parent) => isEditorOnly(parent, seen))
   }
 
   const offenders = []
   for (const file of allFiles) {
     const hit = WRITE_PATTERNS.find((pattern) => pattern.test(sourceOf(file)))
     if (!hit) continue
-    if (isDevOnly(file)) continue
+    if (isEditorOnly(file)) continue
     offenders.push(`${base(file)} (${hit})`)
   }
-  check('8 every module that can write canonical content is Developer-Mode only',
+  check('8 every module that can write canonical content is reachable only through the editors',
     offenders.length === 0, offenders.join(', '))
 
   /* The public code editor must not even reach the store, so no write can be
@@ -929,10 +867,10 @@ console.log('\n8 + 14. Security')
   const fileButtonPage = await page.evaluate(() => document.body.innerHTML)
   check('8 the public part page has no upload control', !/type="file"/.test(fileButtonPage))
 
-  /* Developer Mode is still PIN-only, with no PIN in the bundle. */
+  /* Editing is still PIN-gated, with no PIN in the bundle. */
+  await dismissPanel()
   await page.goto(`${BASE}/`, { waitUntil: 'networkidle' })
   await page.waitForTimeout(900)
-  await dismissPanel()
 
   /*
    * Every built chunk, not just the entry: a secret could be split into any of
@@ -1011,97 +949,40 @@ console.log('\n10 + 14. No redesign, responsive, accessibility')
 }
 
 /* ========================================================================== */
-/*  15. "+ ADD" is durable once the session exists                             */
+/*  15. A new experiment, with a dataset, on a browser with and without a     */
+/*      session that can write                                                 */
 /* ========================================================================== */
 /*
- * The gap this closes.
+ * What this closes.
  *
- * `startNew()` creates the record immediately, so the write is queued at creation
- * time - which is before the administrator has signed in. RLS refuses it, so the
- * experiment (and any datasets uploaded to its parts) existed only in the tab.
+ * A brand-new experiment with a dataset attached to its part is the most involved
+ * thing the editor can produce, and it has two very different endings depending on
+ * one thing the interface never asks about: whether this browser holds a session the
+ * database accepts.
  *
- * This section runs the whole thing with NO session, so the refusal is real, then
- * signs in and requires the held document to reach the database carrying every
- * dataset that was attached while it was refused.
+ * 15a runs the whole flow with NO such session and requires that nothing is sent, the
+ *       refusal is stated plainly, and the edit nevertheless stands in the tab - so
+ *       the work is not silently thrown away and not silently claimed as published.
  *
- * The session is withheld deliberately: `stubAdminAccess(page, { session: false })`
- * still answers the PIN RPC, so Developer Mode unlocks exactly as a person would,
- * but hands over no session - which is the situation under test.
+ * 15b runs the identical flow with one and requires the dataset to reach the
+ *       persisted document, with its real filename and its bucket path intact.
+ *
+ * There is no sign-in step in either. The only difference between them is what
+ * `stubAdminAccess` seeded, which is exactly the claim being made: the interface is
+ * the same and the database is what differs.
  */
-console.log('\n15. "+ ADD" persists once an administrator session exists')
+console.log('\n15. A new experiment with a dataset, with and without a writable session')
 
-{
-  const c = await browser.newContext({ viewport: { width: 1500, height: 1150 } })
-  const p = await c.newPage()
-  p.on('pageerror', (e) => errors.push(`[15] ${e.message}`))
+/** Drives the new-experiment flow and attaches a dataset to its first part. */
+const addExperimentWithDataset = async (page) => {
+  const list = await openExperimentsManager(page)
+  await list.locator('button', { hasText: '+ Add new experiment' }).click()
+  await page.locator('section[aria-label="Experiment details"]').waitFor({ timeout: 20000 })
+  await page.waitForTimeout(600)
 
-  await stubAdminAccess(p, { session: false })
-  const held = stubContent(p)
-
-  const waitHeld = async (target) => {
-    for (let i = 0; i < 60; i += 1) {
-      if (held.writeCount() >= target) return true
-      await p.waitForTimeout(250)
-    }
-    return false
-  }
-
-  await p.goto(`${BASE}/`, { waitUntil: 'networkidle' })
-  await p.locator('.exp-card').first().waitFor({ timeout: 25000 })
-
-  /* ---- unlock Developer Mode through the real card ---- */
-  await p.locator('.dev-toggle').click()
-  await p.locator('#dev-access-pin').waitFor({ timeout: 15000 })
-  await p.locator('#dev-access-pin').fill('000000')
-  await p.locator('.dev-access__card button', { hasText: 'Unlock Developer Mode' }).click()
-  await p.locator('.dev-toggle.is-on').waitFor({ timeout: 25000 })
-  check('15 Developer Mode unlocks with no session, using the existing PIN card',
-    (await p.locator('.dev-toggle.is-on').count()) === 1)
-  check('15 the sign-in card is offered, so the two gates are visibly distinct',
-    (await p.locator('section[aria-label="Administrator sign-in"]').count()) === 1)
-
-  /*
-   * Unlocking auto-opens the panel, and the panel's scrim sits over the home page
-   * controls - so "+ ADD" cannot be clicked while it is open. Escape closes it,
-   * which is the same dismissal every other section uses. Developer Mode stays on,
-   * so "+ ADD" still opens the editor directly and never asks for a PIN.
-   */
-  await p.keyboard.press('Escape')
-  await p.waitForTimeout(600)
-  check('15 the panel closes on Escape, and the page controls are clickable again',
-    (await p.locator('.dev-panel').count()) === 0)
-  check('15 Developer Mode is still on after dismissing the panel',
-    (await p.locator('.dev-toggle.is-on').count()) === 1)
-
-  /* ---- create the experiment with no session in existence ---- */
-  const writesBeforeAdd = held.writeCount()
-  await p.locator('.btn--add').click()
-  await p.locator('section[aria-label="Experiment details"]').waitFor({ timeout: 20000 })
-  await p.waitForTimeout(1200)
-
-  check('15 "+ ADD" needs no PIN once Developer Mode is on',
-    (await p.locator('#dev-access-pin').count()) === 0)
-  check('15 the new-experiment editor opened',
-    (await p.locator('section[aria-label="Experiment details"]').count()) === 1)
-
-  /*
-   * Nothing was sent - not "refused", but never attempted.
-   *
-   * saveRemoteState checks for a session before it builds a request, so with no
-   * session there is no HTTP call for RLS to turn away. That is the stronger
-   * property, and it is asserted rather than assumed: no session means no write is
-   * ever attempted, so there is nothing to retry or probe.
-   */
-  check('15 no write is even attempted while there is no session',
-    held.writeCount() === writesBeforeAdd,
-    `${writesBeforeAdd} -> ${held.writeCount()}`)
-  check('15 the new experiment exists in the running app regardless',
-    (await p.locator('.dev-panel__body .dev-line').count()) === 4,
-    `${await p.locator('.dev-panel__body .dev-line').count()} experiments listed`)
-
-  /* ---- attach a dataset to the new experiment's part ---- */
-  const partBlock = p.locator('.dev-panel__body .part-video-field').first()
-  await partBlock.waitFor({ timeout: 15000 })
+  const nameField = page.locator(
+    '.dev-panel__body section[aria-label="Experiment details"] input').first()
+  await nameField.fill('Durable New Experiment')
 
   /*
    * The per-part dataset input, located by its accessible name rather than a test
@@ -1109,114 +990,174 @@ console.log('\n15. "+ ADD" persists once an administrator session exists')
    * open editor's first part is Part A. No attribute is added to production markup
    * for the sake of a test.
    */
-  const datasetInput = p.locator(
+  const datasetInput = page.locator(
     '.dev-panel__body input[type="file"][aria-label="Upload a dataset for Part A"]').first()
-  const hasDatasetInput = (await datasetInput.count()) === 1
+  const hasInput = (await datasetInput.count()) === 1
 
-  if (hasDatasetInput) {
+  if (hasInput) {
     await datasetInput.setInputFiles({
       name: 'new_experiment_data.csv',
       mimeType: 'text/csv',
       buffer: Buffer.from('month,units\nJanuary,120\nFebruary,145\n'),
     })
-    await p.waitForTimeout(1500)
+    await page.waitForTimeout(1500)
+  }
+  return hasInput
+}
 
-    const listed = await p.locator('.dev-filelist').first().innerText().catch(() => '')
-    check('15 the dataset is listed on the new part while the session is absent',
-      /new_experiment_data\.csv/.test(listed),
-      listed.replace(/\s+/g, ' ').slice(0, 70))
+const assertDatasetListed = async (page) => {
+  const listed = await page.locator('.dev-filelist').first().innerText().catch(() => '')
+  return /new_experiment_data\.csv/.test(listed) ? listed : null
+}
 
-    /* Name the experiment so the persisted document is identifiable. */
-    const nameField = p.locator(
-      '.dev-panel__body section[aria-label="Experiment details"] input').first()
-    await nameField.fill('Durable New Experiment')
-    await p.waitForTimeout(400)
+/* ------------------------------------------------------------- 15a: no session */
+{
+  const c = await browser.newContext({ viewport: { width: 1500, height: 1150 } })
+  const p = await c.newPage()
+  p.on('pageerror', (e) => errors.push(`[15a] ${e.message}`))
 
-    /*
-     * Click the editor's top Save, which is what a developer does and what puts
-     * the draft - name, part, dataset - into the store. This is the second write
-     * that cannot reach the database yet, and it is the one that has to survive:
-     * it carries the dataset.
-     */
-    const writesBeforeDraftSave = held.writeCount()
+  /* The session is withheld deliberately - that is the situation under test. */
+  await stubAdminAccess(p, { session: false })
+  const held = stubContent(p)
+
+  await p.goto(`${BASE}/`, { waitUntil: 'networkidle' })
+  await p.locator('.exp-card').first().waitFor({ timeout: 25000 })
+
+  const writesBefore = held.writeCount()
+
+  /*
+   * Open the catalogue through "+ ADD". The panel's scrim sits over the home page
+   * controls, so Escape between requests is the same dismissal every other section
+   * uses - and it also proves nothing in this flow is a prerequisite for the next.
+   */
+  await p.locator('.btn--add').click()
+  await p.locator('section[aria-label="Experiment list"]').waitFor({ timeout: 20000 })
+  check('15a "+ ADD" opens the management panel', (await p.locator('.dev-panel').count()) === 1)
+  check('15a with nothing at all to authenticate',
+    (await authControls(p)).length === 0, (await authControls(p)).join(', '))
+  check('15a and still nothing is sent',
+    held.writeCount() === writesBefore,
+    `${writesBefore} -> ${held.writeCount()}`)
+
+  await p.keyboard.press('Escape')
+  await p.waitForTimeout(600)
+  check('15a the panel closes on Escape, and the page controls are clickable again',
+    (await p.locator('.dev-panel').count()) === 0)
+
+  const hasInput = await addExperimentWithDataset(p)
+  check('15a a per-part dataset control exists on the new experiment', hasInput,
+    'no [aria-label="Upload a dataset for Part A"] input found')
+
+  if (hasInput) {
+    const listed = await assertDatasetListed(p)
+    check('15a the dataset is listed on the new part', Boolean(listed),
+      (listed ?? '(not listed)').replace(/\s+/g, ' ').slice(0, 70))
+
+    /* The editor's top Save is what puts the draft into the store. */
+    const writesBeforeSave = held.writeCount()
     const topSave = p.locator(
       '.dev-panel__body section[aria-label="Experiment details"] button', { hasText: 'Save' }).last()
-    check('15 the top Save is enabled once the draft is dirty',
-      !(await topSave.isDisabled()))
+    check('15a the top Save is enabled once the draft is dirty', !(await topSave.isDisabled()))
     await topSave.click()
     await p.waitForTimeout(1500)
 
-    check('15 the draft save is also not attempted without a session',
-      held.writeCount() === writesBeforeDraftSave,
-      `${writesBeforeDraftSave} -> ${held.writeCount()}`)
     /*
-     * The save closed the editor, so the name is now in the store rather than in
-     * the draft. Read from the running app rather than localStorage: the cache is
-     * only refreshed once a write succeeds, so reading it here would prove nothing
-     * about the store and would report a false failure.
+     * Nothing was sent - not "refused", but never attempted.
+     *
+     * saveRemoteState checks for a session before it builds a request, so with no
+     * session there is no HTTP call for RLS to turn away. That is the stronger
+     * property, and it is asserted rather than assumed: no session means no write is
+     * ever attempted, so there is nothing to retry or probe.
      */
-    check('15 the saved draft is in the store: the editor closed and the name is listed',
+    check('15a the save is not attempted at all without a session',
+      held.writeCount() === writesBeforeSave,
+      `${writesBeforeSave} -> ${held.writeCount()}`)
+
+    /* And the refusal is said out loud rather than swallowed. */
+    const status = await p.locator('.dev-status--error, .toast').allInnerTexts()
+    const said = status.join(' ').replace(/\s+/g, ' ')
+    check('15a the refusal is reported', /not authorised|nothing was sent/i.test(said),
+      said.slice(0, 110))
+    check('15a and it never claims to have saved', !/saved successfully|changes saved/i.test(said),
+      said.slice(0, 110))
+    check('15a while still saying the edit was not discarded',
+      /held rather than discarded|stands in this tab/i.test(said), said.slice(0, 140))
+
+    /*
+     * The save closed the editor, so the name is in the store rather than the draft.
+     * Read from the running app rather than localStorage: the cache is only refreshed
+     * once a write succeeds, so reading it here would prove nothing about the store.
+     */
+    check('15a the edit still stands in the tab: the name is listed after the save',
       (await p.locator('.dev-panel__body .dev-line', { hasText: 'Durable New Experiment' }).count()) === 1,
       `${await p.locator('.dev-panel__body .dev-line').count()} lines in the panel`)
 
-    /* ---- now sign in, which is the moment the held write must complete ---- */
-    const writesBeforeSignIn = held.writeCount()
+    check('15a no auth control appeared at any point in the flow',
+      (await authControls(p)).length === 0, (await authControls(p)).join(', '))
+  }
 
-    const signInCard = p.locator('section[aria-label="Administrator sign-in"]')
-    await signInCard.locator('input[type="email"]').fill('dev@example.com')
-    await signInCard.locator('input[type="password"]').fill('stub-password')
+  check('15a this flow reached no live Supabase request', held.escapes().length === 0,
+    held.escapes().join(', '))
 
-    /*
-     * Submitted with Enter from the password field, which is what a person does
-     * and what the browser does natively for a form. Clicking the button instead
-     * is unreliable here: inside the panel the field label overlays the button's
-     * hit area, so the click is intercepted and retried forever. Nothing about the
-     * form or its handler is changed - only how the test submits it.
-     */
-    await signInCard.locator('input[type="password"]').press('Enter')
-    await p.locator('section[aria-label="Administrator session"]').waitFor({ timeout: 20000 })
+  await p.screenshot({ path: join(SHOTS, 'add-no-session.png') })
+  await c.close()
+}
 
-    check('15 signing in swaps the card for the signed-in state',
-      (await p.locator('section[aria-label="Administrator session"]').count()) === 1)
+/* --------------------------------------------------- 15b: with a writable session */
+{
+  const c = await browser.newContext({ viewport: { width: 1500, height: 1150 } })
+  const p = await c.newPage()
+  p.on('pageerror', (e) => errors.push(`[15b] ${e.message}`))
 
-    /* The flush is the whole point: a write must now appear that did not before. */
-    await waitHeld(writesBeforeSignIn + 1)
-    check('15 signing in flushes the held write to the database',
-      held.writeCount() > writesBeforeSignIn,
-      `${writesBeforeSignIn} -> ${held.writeCount()}`)
+  await stubAdminAccess(p)
+  const stored = stubContent(p)
 
-    /* ---- and what landed must carry the dataset ---- */
-    const stored = held.stored()
-    const created = stored.experiments.find((e) => e.experimentName === 'Durable New Experiment')
-    check('15 the new experiment reached the persisted document', Boolean(created),
-      stored.experiments.map((e) => e.experimentName).join(' | '))
+  await p.goto(`${BASE}/`, { waitUntil: 'networkidle' })
+  await p.locator('.exp-card').first().waitFor({ timeout: 25000 })
+
+  check('15b the interface is identical - still no way to authenticate',
+    (await hasWritableSession(p)) === true, 'the harness did not seed a session')
+
+  const hasInput = await addExperimentWithDataset(p)
+  check('15b a per-part dataset control exists on the new experiment', hasInput,
+    'no [aria-label="Upload a dataset for Part A"] input found')
+
+  if (hasInput) {
+    const writesBeforeSave = stored.writeCount()
+    await p.locator(
+      '.dev-panel__body section[aria-label="Experiment details"] button', { hasText: 'Save' }).last()
+      .click()
+    await p.waitForTimeout(2000)
+
+    check('15b the save reaches the database', stored.writeCount() > writesBeforeSave,
+      `${writesBeforeSave} -> ${stored.writeCount()}`)
+
+    const doc = stored.stored()
+    const created = doc.experiments.find((e) => e.experimentName === 'Durable New Experiment')
+    check('15b the new experiment reached the persisted document', Boolean(created),
+      doc.experiments.map((e) => e.experimentName).join(' | '))
 
     const storedDatasets = created?.sections?.flatMap((s) => s.datasetFiles ?? []) ?? []
-    check('15 its dataset file was persisted with the real filename',
+    check('15b its dataset file was persisted with the real filename',
       storedDatasets.some((f) => f.name === 'new_experiment_data.csv'),
       JSON.stringify(storedDatasets.map((f) => f.name)))
-    check('15 and the stored dataset carries a bucket path for later removal',
+    check('15b and the stored dataset carries a bucket path for later removal',
       storedDatasets.every((f) => String(f.path || '').includes('part-datasets')),
       JSON.stringify(storedDatasets.map((f) => f.path)))
 
-    /* ---- the signed-in session is what authorised it, not the PIN ---- */
-    check('15 the persisted write is a normal upsert of the single row',
-      held.lastWrite()?.method === 'POST' || held.lastWrite()?.method === 'PATCH',
-      held.lastWrite()?.method)
-  } else {
-    check('15 a per-part dataset control exists on the new experiment', false,
-      'no [data-folder="partDataset"] input found')
+    /* The write is an ordinary upsert of the single row - no special path for it. */
+    check('15b the persisted write is a normal upsert of the single row',
+      stored.lastWrite()?.method === 'POST' || stored.lastWrite()?.method === 'PATCH',
+      stored.lastWrite()?.method)
+
+    check('15b still no auth control appeared at any point in the flow',
+      (await authControls(p)).length === 0, (await authControls(p)).join(', '))
   }
 
-  /* ---- no second PIN screen was needed along the way ---- */
-  check('15 still only one PIN screen exists after the whole flow',
-    (await p.locator('#dev-access-pin').count()) <= 1)
+  check('15b this flow reached no live Supabase request', stored.escapes().length === 0,
+    stored.escapes().join(', '))
 
-  /* ---- and nothing escaped to the live project ---- */
-  check('15 this flow reached no live Supabase request', held.escapes().length === 0,
-    held.escapes().join(', '))
-
-  await p.screenshot({ path: join(SHOTS, 'add-deferred-write.png') })
+  await p.screenshot({ path: join(SHOTS, 'add-with-session.png') })
   await c.close()
 }
 

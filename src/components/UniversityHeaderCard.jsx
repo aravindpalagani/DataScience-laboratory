@@ -1,5 +1,5 @@
-import { SITE } from '../config/site.js'
 import { useContent } from '../store/ContentContext.jsx'
+import ContextMenu from './ContextMenu.jsx'
 import Icon from './Icon.jsx'
 
 /**
@@ -11,10 +11,14 @@ import Icon from './Icon.jsx'
  *
  * All copy comes from the content store, which seeds itself from
  * src/config/site.js - so the card renders exactly as before, and the values
- * become editable in Developer Mode without changing this component's layout.
+ * become editable from this card's own menu without changing its layout.
+ *
+ * The three-dot menu replaces the inline "Edit text" button that used to appear
+ * only while editing was unlocked. Same destination, same editor, and it no
+ * longer pushes the heading down when it appears.
  */
 export default function UniversityHeaderCard() {
-  const { site, isDefaultLogo, devMode, openDevPanel } = useContent()
+  const { site, isDefaultLogo, requestEdit } = useContent()
   const { logo } = site
 
   /*
@@ -23,6 +27,15 @@ export default function UniversityHeaderCard() {
    * crop is dropped for it and the artwork is contained instead.
    */
   const markClass = isDefaultLogo ? 'brand__mark' : 'brand__mark brand__mark--full'
+
+  const menuItems = [
+    {
+      key: 'edit-site',
+      label: 'Edit site content',
+      icon: 'fileText',
+      onSelect: () => requestEdit({ kind: 'site' }),
+    },
+  ]
 
   return (
     <section className="uni-card" aria-labelledby="uni-card-title">
@@ -41,17 +54,13 @@ export default function UniversityHeaderCard() {
         </div>
 
         <div className="uni-card__body">
-          {devMode && (
-            <button
-              type="button"
-              className="dev-inline-edit"
-              onClick={openDevPanel}
-              aria-label="Edit university name, laboratory name and subject code"
-            >
-              <Icon name="fileText" size={13} />
-              Edit text
-            </button>
-          )}
+          {/* Positioned against the card, not inside the text block, so adding it
+              does not reflow the heading. */}
+          <ContextMenu
+            className="uni-card__menu"
+            label="Site content options"
+            items={menuItems}
+          />
 
           <h1 className="uni-card__university" id="uni-card-title">
             {site.universityNameDisplay}

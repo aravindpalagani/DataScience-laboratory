@@ -2,7 +2,6 @@ import { useCallback, useDeferredValue, useMemo, useState } from 'react'
 import { searchExperiments as filterExperiments } from '../data/experiments.js'
 import { useAddedExperiments } from '../hooks/useAddedExperiments.js'
 import { useExperiments, useContent } from '../store/ContentContext.jsx'
-import { DevBar } from '../components/dev/DevBar.jsx'
 import ExperimentCard from '../components/ExperimentCard.jsx'
 import Icon from '../components/Icon.jsx'
 import SearchBar from '../components/SearchBar.jsx'
@@ -19,11 +18,11 @@ import UniversityHeaderCard from '../components/UniversityHeaderCard.jsx'
 export default function HomePage() {
   const [query, setQuery] = useState('')
   const shortlist = useAddedExperiments()
-  const { devMode, openDevPanel, requestNewExperiment } = useContent()
+  const { requestExperimentsManager } = useContent()
 
   /*
    * Reads live content instead of the frozen RAW_EXPERIMENTS constant, so an
-   * experiment added or removed in Developer Mode appears here immediately.
+   * experiment added or removed in the editor appears here immediately.
    */
   const EXPERIMENTS = useExperiments()
 
@@ -40,25 +39,10 @@ export default function HomePage() {
     [deferredQuery],
   )
 
-  const totalSections = useMemo(
-    () => EXPERIMENTS.reduce((total, experiment) => total + experiment.sectionCount, 0),
-    [],
-  )
-
   const clearSearch = useCallback(() => setQuery(''), [])
 
   return (
     <>
-      {/* Editing banner: only rendered while Developer Mode is on. */}
-      {devMode && (
-        <DevBar onOpen={openDevPanel}>
-          <span className="dev-hint">
-            {EXPERIMENTS.length} experiment{EXPERIMENTS.length === 1 ? '' : 's'} ·{' '}
-            {shortlist.count} in your list
-          </span>
-        </DevBar>
-      )}
-
       {/* ---------------------------------------------- university header card */}
       <div className="home-hero">
         <UniversityHeaderCard />
@@ -73,25 +57,6 @@ export default function HomePage() {
       {/* ------------------------------------------- content + student card */}
       <div className="home-body">
         <div className="home-main">
-          <div className="stat-strip" aria-label="Laboratory totals">
-            <div className="stat">
-              <span className="stat__value">{EXPERIMENTS.length}</span>
-              <span className="stat__label">Experiments</span>
-            </div>
-            <div className="stat">
-              <span className="stat__value">{totalSections}</span>
-              <span className="stat__label">Parts</span>
-            </div>
-            <div className="stat">
-              <span className="stat__value">{shortlist.count}</span>
-              <span className="stat__label">In your list</span>
-            </div>
-            <div className="stat">
-              <span className="stat__value">Python</span>
-              <span className="stat__label">Language</span>
-            </div>
-          </div>
-
           {/* ------------------------------------------ experiments + ADD */}
           <section id="experiments" aria-labelledby="experiments-title">
             <div className="experiments-head">
@@ -106,17 +71,19 @@ export default function HomePage() {
               </div>
 
               {/*
-                "+ ADD" creates a NEW experiment. That is an administrative
-                action, so it goes through the same authorisation as every other
-                Developer Mode control: with Developer Mode off it opens the
-                existing PIN card and continues into the editor once the PIN is
-                accepted. A visitor cannot create an experiment by clicking this,
-                and no second PIN screen is involved.
+                "+ ADD" manages the catalogue; it never creates anything itself.
+
+                One click opens the management list - every existing experiment with
+                Edit and Delete on its row - and creating a new experiment is a
+                separate, explicit step from inside that list. That is the whole
+                reason this button does not create: a single click on a "+" is too
+                easy to make by accident, and an accidental experiment would be
+                published to every visitor the moment it was made.
               */}
               <button
                 type="button"
                 className="btn btn--primary btn--add"
-                onClick={requestNewExperiment}
+                onClick={requestExperimentsManager}
               >
                 <span className="btn__plus" aria-hidden="true">
                   <Icon name="plus" size={15} strokeWidth={2.4} />

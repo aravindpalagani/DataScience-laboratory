@@ -2,7 +2,7 @@ import { Suspense, lazy, useEffect, useRef } from 'react'
 import { Route, Routes, useLocation } from 'react-router-dom'
 
 import ContextBar from './components/ContextBar.jsx'
-import DevToolbar from './components/dev/DevToolbar.jsx'
+import EditToolbar from './components/dev/EditToolbar.jsx'
 import ScrollToTop from './components/ScrollToTop.jsx'
 import SiteFooter from './components/SiteFooter.jsx'
 import SiteHeader from './components/SiteHeader.jsx'
@@ -86,9 +86,11 @@ function Shell() {
 
       <SiteFooter />
 
-      {/* Developer Mode chrome. The toggle is unobtrusive; every editing
-          control lives in the panel and only exists while the mode is on. */}
-      <DevToolbar />
+      {/*
+        The editor surface. It renders nothing until something asks for an editor,
+        so on the public site it costs one unmounted component and no pixels.
+      */}
+      <EditToolbar />
     </div>
   )
 }

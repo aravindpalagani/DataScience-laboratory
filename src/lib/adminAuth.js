@@ -1,91 +1,34 @@
 /**
- * Administrator access.
+ * Who is allowed to write.
  *
- * Two separate checks, matching the agreed flow:
+ * This module answers one question, and it answers it by reading rather than by
+ * asking: does this browser hold a session the database will accept?
  *
- *   1. verifyDevPin(pin)  - calls public.verify_dev_pin() in Postgres.
- *      The PIN is never compared in browser code and never shipped in the
- *      bundle, so it cannot be read out of the JavaScript. The database is
- *      throttled to 10 attempts a minute.
+ * There is deliberately nothing here that collects a credential. The interface has
+ * no PIN, no Developer Mode and no sign-in form - opening an editor asks for
+ * nothing, so there is no prompt here for one to feed and no secret for a bundle
+ * scraper to find. Authorisation lives where it always lived, in the database:
+ * `saveRemoteState` refuses to send a write without an accepted session, and Row
+ * Level Security decides the rest.
  *
- *   2. signIn(email, password) - Supabase Auth. This produces the session that
- *      Row Level Security actually checks, so it is what authorises writes.
- *      A correct PIN on its own unlocks the interface; a signed-in session is
- *      what lets the change reach the database.
+ * `getAdminSession` exists so that refusal can be honest and early. Without it the
+ * app would attempt an anonymous write and surface whatever the API said about it,
+ * which is both a wasted round trip and a much worse message than "this browser is
+ * not authorised, so nothing was sent".
  */
 
-import { describeSupabaseError, isSupabaseConfigured, supabase } from './supabase.js'
-
-/** The administrator account created in Supabase Authentication. */
-export const ADMIN_EMAIL = 'palaganiaravind@gmail.com'
+import { isSupabaseConfigured, supabase } from './supabase.js'
 
 /** True when the frontend is able to talk to Supabase at all. */
 export const remoteReady = isSupabaseConfigured
 
 /**
- * Asks Postgres whether the PIN is correct.
- * Resolves to true/false. Never throws for a wrong PIN - that is not an error,
- * it is the expected answer.
+ * The current session, or null when this browser holds none.
+ *
+ * A null here does not mean the visitor is anonymous on the public site - reads are
+ * open by design. It means only that this browser cannot be the source of a
+ * canonical write, which is the one thing the caller needs to know.
  */
-export async function verifyDevPin(pin) {
-  if (!isSupabaseConfigured) {
-    return {
-      ok: false,
-      pinAccepted: false,
-      message: 'Supabase is not configured, so the PIN cannot be verified.',
-    }
-  }
-
-  const entered = String(pin ?? '').trim()
-  if (!entered) return { ok: false, pinAccepted: false, message: 'Enter the PIN.' }
-
-  const { data, error } = await supabase.rpc('verify_dev_pin', { pin: entered })
-
-  if (error) {
-    return { ok: false, pinAccepted: false, message: describeSupabaseError(error) }
-  }
-
-  return data === true
-    ? { ok: true, pinAccepted: true }
-    : {
-        ok: false,
-        pinAccepted: false,
-        message: 'Incorrect PIN, or too many attempts. Wait a minute and try again.',
-      }
-}
-
-/** Signs in as the administrator and returns the session user. */
-export async function signInAdmin(email, password) {
-  if (!isSupabaseConfigured) {
-    return { ok: false, message: 'Supabase is not configured, so signing in is unavailable.' }
-  }
-
-  const { data, error } = await supabase.auth.signInWithPassword({
-    email: String(email ?? '').trim(),
-    password: String(password ?? ''),
-  })
-
-  if (error) {
-    // Never echo the password, and keep the message non-specific enough that
-    // it does not confirm whether an address exists.
-    return {
-      ok: false,
-      message: /invalid login/i.test(error.message)
-        ? 'That email or password was not recognised.'
-        : describeSupabaseError(error),
-    }
-  }
-
-  return { ok: true, user: data?.user ?? null }
-}
-
-export async function signOutAdmin() {
-  if (!isSupabaseConfigured) return { ok: true }
-  const { error } = await supabase.auth.signOut()
-  return error ? { ok: false, message: describeSupabaseError(error) } : { ok: true }
-}
-
-/** The current session, or null for a normal visitor. */
 export async function getAdminSession() {
   if (!isSupabaseConfigured) return null
   const { data } = await supabase.auth.getSession()

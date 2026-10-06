@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react'
 import { useContent } from '../../store/ContentContext.jsx'
 import { hasErrors, summarise, validateSite } from '../../lib/validation.js'
 import { isRemoteAsset } from '../../lib/assets.js'
-import { ADMIN_EMAIL } from '../../lib/adminAuth.js'
 import { useUnsavedChangesWarning } from '../../store/toast.jsx'
 import PhotoPicker from './PhotoPicker.jsx'
 import { TextField } from './fields.jsx'
@@ -18,7 +17,7 @@ const LOGO_KEYS = ['universityName', 'universityNameDisplay', 'labName', 'labNam
  * name, laboratory name, subject code, location and the portal label - plus the
  * logo. The rendering components are untouched; they read the same values.
  */
-export default function SiteSettingsEditor() {
+export default function SiteSettingsEditor({ onSaved }) {
   const { site, saveSite, resetToDefaults } = useContent()
 
   const [draft, setDraft] = useState(site)
@@ -58,6 +57,9 @@ export default function SiteSettingsEditor() {
     setErrors(found)
     if (hasErrors(found)) return
     saveSite(draft)
+    /* Reported so the panel's Done button can be enabled, exactly as the
+       experiment editor has always done. */
+    onSaved?.()
   }
 
   const handleRestore = () => {
@@ -68,7 +70,7 @@ export default function SiteSettingsEditor() {
 
   return (
     <div className="dev-stack">
-      <section className="dev-card">
+      <section className="dev-card" aria-label="University and laboratory text">
         <div className="dev-card__head">
           <h3 className="dev-card__title">University and laboratory text</h3>
           <div className="dev-card__actions">
@@ -160,7 +162,7 @@ export default function SiteSettingsEditor() {
       </section>
 
       {/* ---------------------------------------------------------- logo */}
-      <section className="dev-card">
+      <section className="dev-card" aria-label="Logo">
         <div className="dev-card__head">
           <h3 className="dev-card__title">Logo</h3>
           <button type="button" className="btn btn--primary" onClick={handleSave}>
@@ -209,63 +211,57 @@ export default function SiteSettingsEditor() {
 }
 
 /**
- * Explains where the Developer Mode PIN now lives.
+ * States plainly what protects a canonical write, for whoever maintains the site.
  *
- * The PIN used to be a hash in this browser, which was readable and bypassable.
- * It is now held by Supabase and checked by public.verify_dev_pin(), so it is
- * never shipped to visitors. Changing it means one SQL statement, shown here so
- * nobody has to guess.
+ * There is no prompt in the interface - opening an editor asks for nothing, so
+ * there is nothing here for a visitor to complete and nothing in the bundle worth
+ * stealing. The decision is made in the database: a write is only accepted from a
+ * session Row Level Security recognises, and `saveRemoteState` will not even send
+ * one otherwise.
+ *
+ * What is left in this section is the SQL that connects the two ends - the account
+ * Supabase knows about, and `is_admin()` recognising it - because that link is easy
+ * to get wrong and impossible to guess. The address is read from the current session
+ * rather than written into the source, so no account is named in the shipped bundle.
  */
 function SecuritySection() {
-  const { supabaseReady, isAdmin } = useContent()
+  const { supabaseReady, isAdmin, session } = useContent()
+
+  /*
+   * The account to check, taken from the session that is actually present.
+   *
+   * A placeholder when there is none, because the SQL is a thing to run in the
+   * Supabase editor by hand - not something the page executes - and a guess in a
+   * code sample is clearer than a hard-coded address in the shipped bundle.
+   */
+  const account = session?.user?.email || 'your-administrator@example.com'
 
   return (
-    <section className="dev-card">
+    <section className="dev-card" aria-label="Editing security">
       <div className="dev-card__head">
-        <h3 className="dev-card__title">Developer Mode security</h3>
+        <h3 className="dev-card__title">Editing security</h3>
         <span className={`badge ${isAdmin ? 'badge--success' : 'badge--navy'}`}>
-          {isAdmin ? 'Administrator signed in' : 'Not signed in'}
+          {isAdmin ? 'This browser can save' : 'This browser cannot save'}
         </span>
       </div>
 
       <p className="dev-hint" style={{ fontSize: 'var(--fs-sm)', color: 'var(--ink-600)' }}>
-        Developer Mode is guarded by two separate checks. The <strong>PIN</strong> unlocks the
-        editor and is verified by Postgres through <code className="mono">verify_dev_pin()</code>,
-        so it is never present in the page source. The{' '}
-        <strong>administrator session</strong> is what Supabase checks before accepting a write.
+        Nothing here asks you for anything. Opening an editor is free, and it grants nothing —
+        there is no secret in the page to find. A save is accepted only if the <strong>Supabase
+        session</strong> it carries is recognised by <strong>Row Level Security</strong>, in the
+        database. On a browser that holds no such session the write is not sent at all, and the
+        panel says so rather than showing a save that did not happen.
       </p>
 
       {!supabaseReady && (
         <div className="dev-status dev-status--error" role="alert">
           <Icon name="alert" size={16} />
-          <span>Supabase is not configured, so the PIN cannot be verified.</span>
+          <span>
+            Supabase is not configured, so edits stay in this browser and are not visible to
+            anyone else.
+          </span>
         </div>
       )}
-
-      <div className="dev-status" style={{ color: 'var(--ink-600)', background: 'var(--surface-2)', border: '1px solid var(--line)' }}>
-        <Icon name="info" size={16} />
-        <span>
-          To change the PIN, run this in the Supabase SQL Editor — the browser cannot change it by
-          design.
-        </span>
-      </div>
-
-      {/* .code__body is styled for the line-numbered grid inside CodeBlock. Used
-          bare here, so it needs its own padding or the text sits on the border. */}
-      <pre
-        className="code__body"
-        style={{
-          maxHeight: 'none',
-          borderRadius: 'var(--r-md)',
-          margin: 0,
-          padding: 'var(--sp-4)',
-        }}
-      >
-{`insert into public.admin_pin (id, pin_hash)
-values (1, crypt('NEW_PIN_HERE', gen_salt('bf', 10)))
-on conflict (id) do update
-  set pin_hash = excluded.pin_hash, updated_at = now();`}
-      </pre>
 
       <div
         className="dev-status"
@@ -273,8 +269,8 @@ on conflict (id) do update
       >
         <Icon name="info" size={16} />
         <span>
-          Signing in is not enough on its own — Supabase also has to recognise this account as
-          an administrator. Run this once to confirm the two are connected.
+          A valid session is not enough on its own — Supabase also has to recognise the account
+          behind it as an administrator. Run this once to confirm the two are connected.
         </span>
       </div>
 
@@ -291,7 +287,7 @@ on conflict (id) do update
       >
 {`-- Expect: t (is_admin recognises the account)
 select public.is_admin() is_admin,
-       '${ADMIN_EMAIL}'::text signed_in_as;
+       '${account}'::text signed_in_as;
 
 -- Optional: records who last saved, shown nowhere on the site.
 alter table public.site_content

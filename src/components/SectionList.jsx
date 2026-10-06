@@ -7,14 +7,17 @@ import PartVideo from './PartVideo.jsx'
  * The clickable A / B / C ... list on the experiment overview page.
  *
  * Visitors are shown these as "Part A", "Part B" and so on. The data model still
- * calls them sessions - nothing about storage, ids, URLs or Developer Mode
- * changed - this is purely the wording a visitor reads, and it is applied
- * wherever a part is named.
+ * calls them sessions - nothing about storage or ids or URLs changed - this is
+ * purely the wording a visitor reads, and it is applied wherever a part is named.
  *
  * Letters come from the data, not from the markup, so a part inserted in the
  * middle renumbers every letter after it automatically. The count is derived the
  * same way, so an experiment with 4 sessions shows 4 parts and never a
  * hard-coded number.
+ *
+ * Each row is one link and nothing else. Part fields are edited inside the
+ * experiment editor - the one editor that already holds every part - reached from
+ * "+ ADD" on the home page, so no row carries a control of its own.
  */
 export default function SectionList({ experiment }) {
   return (
@@ -29,10 +32,7 @@ export default function SectionList({ experiment }) {
       <ul className="section-list__items">
         {experiment.sections.map((section) => (
           <li key={section.id}>
-            <Link
-              className="section-item"
-              to={sectionPath(experiment.id, section.id)}
-            >
+            <Link className="section-item" to={sectionPath(experiment.id, section.id)}>
               <span className="section-item__letter" aria-hidden="true">
                 {section.sectionLetter}
               </span>

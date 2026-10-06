@@ -1,0 +1,182 @@
+/* ==========================================================================
+   Contextual three-dot menus
+   ==========================================================================
+
+   One component, four placements: the student card, the institutional header
+   card, an experiment card and a part row. Everything below is positioning and
+   the two pieces of behaviour the markup cannot express - staying above the
+   card, and closing cleanly.
+
+   Deliberately additive. `.id-card`, `.uni-card`, `.exp-card` and
+   `.section-item` all keep their existing geometry; the menu is an absolutely
+   positioned child of a wrapper, so nothing that was already there reflows. That
+   is why the experiment and part rows gained a wrapper element: their menu has to
+   be a sibling of the link, not a child of it, or the button would be inside the
+   anchor and pressing it would navigate instead of editing.
+   ========================================================================== */
+
+.ctx-menu {
+  position: absolute;
+  z-index: 6;
+  display: block;
+}
+
+/*
+ * The trigger.
+ *
+ * Quiet by default and only fully opaque on hover or focus. It has to be
+ * findable - it is the only route to editing - without competing with the card's
+ * own title, so it borrows the existing .btn ghost treatment and steps back.
+ */
+.ctx-menu__trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--r-md, 8px);
+  background: transparent;
+  color: var(--ink-500);
+  cursor: pointer;
+  transition: background-color var(--dur-fast, 140ms) ease, color var(--dur-fast, 140ms) ease,
+    border-color var(--dur-fast, 140ms) ease;
+}
+
+.ctx-menu__trigger:hover {
+  background: var(--surface-2);
+  border-color: var(--line);
+  color: var(--ink-800);
+}
+
+.ctx-menu__trigger:focus-visible {
+  outline: 2px solid var(--mbu-red-600);
+  outline-offset: 2px;
+  background: var(--surface-2);
+  color: var(--ink-900);
+}
+
+.ctx-menu__trigger[aria-expanded='true'] {
+  background: var(--surface-2);
+  border-color: var(--line);
+  color: var(--ink-900);
+}
+
+/*
+ * The panel.
+ *
+ * Fixed-positioned and portalled to <body>. This is not decoration: `.id-card`
+ * and `.uni-card` both use `overflow: hidden` to clip their decorative borders,
+ * and an absolutely positioned panel inside either was cut off by its own card -
+ * measured 190x55 while rendering nothing. Nothing can clip a fixed child of the
+ * body, which is what makes one component work on all five placements.
+ *
+ * Its position is measured once on open and re-measured on scroll and resize, so
+ * it stays against its trigger and flips above it when there is no room below.
+ */
+.ctx-menu__panel {
+  position: fixed;
+  /* Above every card, the sticky rails and the editor sheet's scrim. */
+  z-index: 1200;
+  min-width: 190px;
+  max-width: min(280px, calc(100vw - 16px));
+  padding: var(--sp-2, 8px);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg, 12px);
+  background: var(--surface-1, #fff);
+  box-shadow: var(--shadow-lg, 0 12px 32px rgba(15, 23, 42, 0.16));
+}
+
+.ctx-menu__item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3, 12px);
+  width: 100%;
+  padding: var(--sp-2, 8px) var(--sp-3, 12px);
+  border: 0;
+  border-radius: var(--r-md, 8px);
+  background: transparent;
+  color: var(--ink-800);
+  font: inherit;
+  font-size: var(--fs-sm, 0.875rem);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-fast, 140ms) ease;
+}
+
+.ctx-menu__item:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.ctx-menu__item:focus-visible {
+  outline: 2px solid var(--mbu-red-600);
+  outline-offset: -2px;
+  background: var(--surface-2);
+}
+
+.ctx-menu__item:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ctx-menu__item--danger {
+  color: var(--mbu-red-600);
+}
+
+.ctx-menu__icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--ink-400);
+}
+
+/* ------------------------------------------------------------ placements */
+
+/* Student card: top-right, inside the plate. */
+.id-card__menu {
+  top: 10px;
+  right: 10px;
+}
+
+/* Institutional header card: top-right of the text column. */
+.uni-card__menu {
+  top: 0;
+  right: 0;
+}
+
+/*
+ * Only two surfaces carry a menu now: the student ID card and the institutional
+ * header card, both placed from the top-right of the text column they belong to.
+ *
+ * There is deliberately nothing here for an experiment card or a part row. Those
+ * are the most-clicked elements on the page, and a control on them would be paid
+ * for by every reader in tab order and in the tab count of the accessibility
+ * report. Experiment and part editing is reached from "+ ADD" on the home page
+ * instead, which is where the catalogue as a whole is already managed.
+ */
+
+/* --------------------------------------------------------------------------
+   Narrow screens
+   --------------------------------------------------------------------------
+
+   The menus are placed from the top-right at every width, so nothing here
+   changes their position. What does change is the target size: a 30px trigger is
+   comfortable with a mouse and too small with a thumb, so it grows on touch-sized
+   viewports while the panel stays anchored to the same corner.
+   -------------------------------------------------------------------------- */
+
+@media (max-width: 640px) {
+  .ctx-menu__trigger {
+    width: 38px;
+    height: 38px;
+  }
+
+  .ctx-menu__panel {
+    min-width: 200px;
+  }
+
+  .id-card__menu {
+    top: 8px;
+    right: 8px;
+  }
+}

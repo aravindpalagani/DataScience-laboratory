@@ -1,11 +1,11 @@
 /**
- * Features added on top of the PIN-only Developer Mode build.
+ * Features added on top of the PIN-gated editing build.
  *
  *   A. The placeholder box is gone
  *   B. One Light/Dark theme toggle, with persistence
  *   C. The added-experiment confirmation
  *   D. Sessions are shown to visitors as Part A / B / C ...
- *   E/F. Experiment File and Dataset File: upload in Developer Mode, download
+ *   E/F. Experiment File and Dataset File: upload in the editor, download
  *        for the public, and no public write path at all
  *   G-N. The code playground: loads existing code, highlights per language,
  *        line numbers, indentation, Run with real output, Compile with real
@@ -14,7 +14,7 @@
  *   O-Q. Ctrl+Enter, F5 and Ctrl+S inside the editor
  *   R-T. Local Save, Save As, Copy and Download - none of which touch the record
  *   U-X. A visitor cannot change anything canonical
- *   Z-AB. PIN-only Developer Mode, the top Save, and the footer Done button
+ *   Z-AB. PIN-gated editing, the top Save, and the footer Done button
  *
  * No PIN is required: verify_dev_pin and the auth token are stubbed at the
  * network layer, so the real card, the real RPC call and the real unlock all run
@@ -23,7 +23,16 @@
 
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { findExperiment, stubAdminAccess, stubContent } from './fixtures.mjs'
+import {
+  authControls,
+  findExperiment,
+  hasWritableSession,
+  openExperimentEditor,
+  openExperimentsManager,
+  openSiteEditor,
+  stubAdminAccess,
+  stubContent,
+} from './fixtures.mjs'
 
 import { chromium } from 'playwright'
 
@@ -341,31 +350,36 @@ console.log('\nU-X. A visitor cannot change canonical content')
 {
   const writesBefore = contentWrites
 
-  /* No Developer Mode affordances anywhere on the public site. */
+  /* No editing is granted anywhere on the public site. */
   await page.goto(`${BASE}/`, { waitUntil: 'networkidle' })
   await page.waitForTimeout(900)
 
   /*
-   * The toggle has always been visible - that is the existing design and is not
-   * being changed. What matters is that touching it grants nothing: it asks for
-   * the PIN and unlocks no editing without it.
+   * The contextual menus are always visible - that is the existing design and is not
+   * being changed. What matters is that choosing one grants nothing on its own: it
+   * opens an editor form, and no write is possible until a Supabase session exists.
    */
-  check('V the toggle still asks for the PIN rather than unlocking',
-    (await page.locator('.dev-toggle.is-on').count()) === 0)
-  await page.locator('.dev-toggle').click()
-  await page.locator('#dev-access-pin').waitFor({ timeout: 10000 })
-  check('V clicking it opens the PIN card', (await page.locator('#dev-access-pin').count()) === 1)
-  check('V nothing is unlocked before the PIN is accepted',
-    (await page.locator('.dev-toggle.is-on').count()) === 0 &&
-      (await page.locator('.dev-panel').count()) === 0)
+  check('V there is no mode toggle anywhere',
+    (await page.locator('.dev-toggle').count()) === 0)
+  await page.locator('.id-card__menu .ctx-menu__trigger').click()
+  await page.locator('.ctx-menu__panel').waitFor({ timeout: 10000 })
+  check('V the menu offers editing', (await page.locator('.ctx-menu__item').count()) >= 1)
+  await page.locator('.ctx-menu__item', { hasText: 'Edit student' }).click()
+  await page.locator('section[aria-label="Student details"]').waitFor({ timeout: 20000 })
+  check('V choosing it asks for no PIN at all',
+    (await page.locator('#dev-access-pin').count()) === 0)
+  /*
+   * Not a form when there is no session, and not a session card when there is one:
+   * there is nothing either way. Whether a save will reach the database is answered
+   * by the database, and reported when a save is actually made - not pre-emptively by
+   * a card the visitor has to look at before they can do anything.
+   */
+  check('V and no credential control of any kind appears',
+    (await authControls(page)).length === 0, (await authControls(page)).join(', '))
   await page.keyboard.press('Escape')
   await page.waitForTimeout(400)
 
-  check('V there is no Add experiment control for a visitor',
-    (await page.locator('button', { hasText: 'Add experiment' }).count()) === 0)
-  check('V there is no student edit control for a visitor',
-    (await page.locator('button', { hasText: /^Edit$/ }).count()) === 0)
-  check('V there is no editor panel for a visitor',
+  check('V there is no editor panel left open for a visitor',
     (await page.locator('.dev-panel').count()) === 0)
 
   await page.goto(`${BASE}/experiments/exp-01/overview`, { waitUntil: 'networkidle' })
@@ -390,41 +404,33 @@ console.log('\nU-X. A visitor cannot change canonical content')
     !/public edit attempt/.test(record))
 }
 
-/* ======================= Z-AB. PIN-only Developer Mode, Save and Done */
-console.log('\nZ-AB. Developer Mode, top Save and the footer Done')
+/* ======================= Z-AB. PIN-gated editing, Save and Done */
+console.log('\nZ-AB. Editing, top Save and the footer Done')
 
 await page.goto(`${BASE}/`, { waitUntil: 'networkidle' })
 await page.waitForTimeout(900)
 
-check('Z Developer Mode is still PIN-only',
-  (await page.locator('.dev-toggle').count()) === 1)
-await page.locator('.dev-toggle').click()
-await page.locator('#dev-access-pin').waitFor({ timeout: 15000 })
-check('Z it asks for a PIN and nothing else',
-  (await page.locator('#dev-access-pin').count()) === 1 &&
+check('Z editing is reached from "+ ADD", not from a mode toggle',
+  (await page.locator('.dev-toggle').count()) === 0 &&
+    (await page.locator('.btn--add').count()) === 1)
+await openExperimentsManager(page)
+await page.waitForTimeout(1200)
+check('Z it opens the management list', (await page.locator('.dev-panel').count()) === 1)
+check('Z and asks for no PIN, no email and no one-time code',
+  (await page.locator('#dev-access-pin').count()) === 0 &&
     (await page.locator('#dev-access-email').count()) === 0 &&
     (await page.locator('#dev-access-otp').count()) === 0)
 
-await page.locator('#dev-access-pin').fill('000000')
-await page.locator('.dev-access__card button', { hasText: 'Unlock Developer Mode' }).click()
-await page.locator('.dev-toggle.is-on').waitFor({ timeout: 25000 })
-await page.waitForTimeout(1200)
-check('Z the PIN unlocks Developer Mode', (await page.locator('.dev-toggle.is-on').count()) === 1)
-
 /*
- * Unlocking the interface and being allowed to write are separate steps in this
- * project: the PIN opens the editor, and the Supabase session is what RLS checks.
- * Both are needed before a save can reach the database.
+ * Opening an editor and being allowed to write are separate things here too: the
+ * panel opens for anyone, and whether a save reaches the database is RLS's decision.
+ * The session below is seeded by the harness because no interface step produces one -
+ * the browser is otherwise indistinguishable from any other.
  */
-const signIn = page.locator('section[aria-label="Administrator sign-in"]')
-if ((await signIn.count()) === 1) {
-  await signIn.locator('input[type="email"]').fill('dev@example.com')
-  await signIn.locator('input[type="password"]').fill('stub-password')
-  await signIn.locator('button[type="submit"]').click()
-  await page.waitForTimeout(1500)
-}
-check('Z the admin session is established for saving',
-  (await page.locator('section[aria-label="Administrator session"]').count()) === 1)
+check('Z the harness seeded a writable session for the save checks',
+  (await hasWritableSession(page)) === true, 'no session was seeded')
+check('Z and nothing in the panel was needed to arrange it',
+  (await authControls(page)).length === 0, (await authControls(page)).join(', '))
 
 const panelBody = page.locator('.dev-panel__body')
 const bottomDone = page.locator('.dev-panel__foot button')
@@ -476,17 +482,53 @@ check('AD the footer Done saved nothing itself',
 console.log('\nC. Added-experiment confirmation')
 
 {
-  await page.locator('button', { hasText: 'Manage content' }).first()
-    .click({ timeout: 8000 }).catch(() => {})
-  await page.locator('.dev-panel').waitFor({ timeout: 8000 }).catch(() => {})
+  /* The experiment catalogue, from "+ ADD". There is no PIN to satisfy the second
+     time either - nor the first. */
+  await dismissPanel()
+  await page.goto(`${BASE}/`, { waitUntil: 'networkidle' })
+  await page.locator('.exp-card').first().waitFor({ timeout: 20000 })
+  await openExperimentsManager(page)
   await page.waitForTimeout(600)
 
-  check('C Developer Mode has an Add experiment control',
-    (await panelBody.locator('button', { hasText: 'Add experiment' }).count()) === 1)
+  check('C the panel has an add control for a new experiment',
+    (await panelBody.locator('button', { hasText: '+ Add new experiment' }).count()) === 1)
 
-  const before = await panelBody.locator('.dev-line').count()
-  await panelBody.locator('button', { hasText: 'Add experiment' }).click()
+  /* The experiments list is the labelled card, not just the first .dev-lines block:
+     counting every .dev-line would include StringListField's repeatable rows (tags,
+     outcomes, tools), which are not experiments. */
+  const experimentRows = () =>
+    panelBody.locator('section[aria-label="Experiment list"] .dev-line').count()
+
+  /*
+   * Opening the blank form creates nothing, so the confirmation has to follow the
+   * save rather than the click - which is the whole point of the change.
+   */
+  const before = await experimentRows()
+  await panelBody.locator('button', { hasText: '+ Add new experiment' }).click()
   await page.waitForTimeout(500)
+
+  check('C opening the blank form adds nothing yet',
+    (await experimentRows()) === before,
+    `${before} -> ${await experimentRows()}`)
+
+  /*
+   * Fill in the minimum the form insists on, then save.
+   *
+   * The `has:` locator is rooted at the page rather than at the field list: a `has`
+   * filter is evaluated inside the candidate element, so an already-scoped locator
+   * there can never match and the field silently resolves to nothing.
+   */
+  const byLabel = (label) =>
+    panelBody.locator('.dev-field')
+      .filter({ has: page.locator(`.dev-label:text-is("${label}")`) })
+
+  await byLabel('Experiment name').locator('input').fill('Confirmed New Experiment')
+  await byLabel('Part title').locator('input').fill('Introduction')
+  await byLabel('Summary').locator('textarea').first()
+    .fill('A summary written to confirm the addition.')
+  await page.waitForTimeout(300)
+  await topSave.click()
+  await page.waitForTimeout(1800)
 
   const toast = page.locator('.added-toast')
   check('C a confirmation appears after a successful add',
@@ -504,8 +546,12 @@ console.log('\nC. Added-experiment confirmation')
     }))
   check('C it does not block the interface',
     await toast.evaluate((el) => getComputedStyle(el).pointerEvents === 'none'))
-  check('C the experiment really was added',
-    (await panelBody.locator('.dev-line').count()) === before + 1)
+  const after = await experimentRows()
+  check('C the experiment really was added', after === before + 1, `${before} -> ${after}`)
+  check('C and the catalogue behind it grew too',
+    (await page.evaluate(() =>
+      JSON.parse(localStorage.getItem('mbu-dslab.content.v1')).experiments.length)) === 4,
+    'the stored catalogue did not gain a record')
   await page.screenshot({ path: join(SHOTS, 'added-toast.png') })
 
   /* It must disappear on its own. */
@@ -513,12 +559,14 @@ console.log('\nC. Added-experiment confirmation')
   check('C it disappears by itself', (await toast.count()) === 0)
 }
 
-/* ---- E/F: uploads are Developer Mode only ---- */
-console.log('\nE/F. File upload exists in Developer Mode only')
+/* ---- E/F: uploads are editor-only ---- */
+console.log('\nE/F. File upload exists in the editor only')
 {
-  await panelBody.locator('button', { hasText: 'Cancel' }).first().click()
-  await page.waitForTimeout(600)
-  await panelBody.locator('button', { hasText: 'Edit' }).last().click()
+  /* The top Save closed the form, as it always did, so a record is opened from the
+     list again to check its upload controls. */
+  await panelBody.locator('section[aria-label="Experiment list"] .dev-line').first()
+    .locator('button', { hasText: /^Edit$/ }).click()
+  await panelBody.locator('section[aria-label="Experiment details"]').waitFor({ timeout: 20000 })
   await panelBody.locator('section[aria-label="Parts, videos, code and results"]').waitFor({ timeout: 10000 })
   await page.waitForTimeout(500)
 

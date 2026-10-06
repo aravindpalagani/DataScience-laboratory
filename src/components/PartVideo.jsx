@@ -9,8 +9,8 @@ import YouTubeEmbed from './YouTubeEmbed.jsx'
  * A PART's own video.
  *
  * Every place that shows a part's video uses this component: the part's own page,
- * the part list on the experiment overview, and the preview inside Developer
- * Mode. That is deliberate. One component means one part's video can never be
+ * the part list on the experiment overview, and the preview inside the
+ * experiment editor. That is deliberate. One component means one part's video can never be
  * rendered in another part's slot, because the video is always read from the
  * part that was passed in - there is no shared or experiment-wide fallback here.
  *

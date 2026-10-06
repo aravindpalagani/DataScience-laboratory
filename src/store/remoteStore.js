@@ -129,10 +129,27 @@ export async function saveRemoteState(state) {
      * silently. Matching on the message text would break the moment the wording
      * changed, so the reason travels as data.
      */
+    /*
+     * The wording matters more than usual here, because the interface no longer
+     * offers any way to sign in. Two things must be true at once and neither may be
+     * softened:
+     *
+     *   - the change was NOT stored. Saying "saved" would be a lie every other
+     *     visitor would then contradict.
+     *   - the change was not thrown away either. The caller holds it, so "nothing
+     *     was saved" with no other word would be untrue the moment a session
+     *     appears.
+     *
+     * So it says exactly what happened: nothing was sent from this browser, the
+     * edit stands in this tab, and the change is being held rather than discarded.
+     */
     return {
       ok: false,
       reason: 'no-session',
-      message: 'You are not signed in as the administrator, so nothing was saved.',
+      message:
+        'Nothing was sent to Supabase: this browser is not authorised to write, ' +
+        'so other visitors will not see this change. It stands in this tab and is ' +
+        'being held rather than discarded.',
     }
   }
 

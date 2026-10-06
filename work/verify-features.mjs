@@ -22,7 +22,13 @@
 
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { stubAdminAccess, stubContent } from './fixtures.mjs'
+import {
+  authControls,
+  hasWritableSession,
+  openExperimentsManager,
+  stubAdminAccess,
+  stubContent,
+} from './fixtures.mjs'
 
 import { chromium } from 'playwright'
 
@@ -286,16 +292,16 @@ page.on('dialog', async (d) => d.dismiss())
  * answered with a fixture and writes are recorded and accepted in the browser.
  */
 /*
- * `session: false`: this suite signs in through the panel's own form, so the
- * harness must NOT hand it a pre-existing session - otherwise the sign-in card is
- * replaced by the "Administrator session" card and the form is never rendered.
- * The PIN RPC is still stubbed, so unlocking still needs no secret.
+ * A writable session is seeded, because this suite's subject is what happens to a
+ * save once it is sent - every outcome below, success and failure, needs a real
+ * write that the app attempts.
+ *
+ * There is no interface step that would produce one, which is why it is seeded. The
+ * browser is otherwise indistinguishable from any other: no credential control
+ * exists to fill in.
  */
-await stubAdminAccess(page, { session: false })
+await stubAdminAccess(page)
 const contentStub = stubContent(page)
-
-await page.route('**/rest/v1/rpc/verify_dev_pin', (route) =>
-  route.fulfill({ status: 200, contentType: 'application/json', body: 'true' }))
 
 await page.goto(`${BASE}/`, { waitUntil: 'networkidle' })
 await page.waitForTimeout(900)
@@ -303,20 +309,17 @@ await page.evaluate(() => window.localStorage.clear())
 await page.reload({ waitUntil: 'networkidle' })
 await page.waitForTimeout(900)
 
-await page.locator('.dev-toggle').click()
-await page.locator('.dev-access__card').waitFor({ timeout: 15000 })
-await page.locator('#dev-access-pin').fill('000000')
-await page.locator('.dev-access__card button', { hasText: 'Unlock Developer Mode' }).click()
-await page.locator('.dev-toggle.is-on').waitFor({ timeout: 25000 })
+/* Editing is reached through "+ ADD", which opens the management list directly. */
+await openExperimentsManager(page)
+await page.locator('.dev-panel').waitFor({ timeout: 25000 })
 await page.waitForTimeout(600)
 
 /* -------------------------------------------------------------------------- *
  * Editor features.
  *
- * The suite stubs verify_dev_pin so it can run without the real secret, and
- * stubs the content write so every save outcome - success AND failure - can be
- * observed deterministically. Nothing here bypasses application code: the real
- * card, the real RPC call and the real persistence path all execute.
+ * The suite stubs the content write so every save outcome - success AND failure -
+ * can be observed deterministically. Nothing here bypasses application code: the
+ * real panel, the real editors and the real persistence path all execute.
  * -------------------------------------------------------------------------- */
 /*
  * The persistence path refuses to write when there is no administrator session,
@@ -411,20 +414,17 @@ page.on('request', (req) => {
   }
 })
 
-/* Sign in through the panel's own form, so no session state is hand-crafted. */
-const signIn = page.locator('section[aria-label="Administrator sign-in"]')
-await signIn.waitFor({ timeout: 10000 })
-await signIn.locator('input[type="email"]').fill(fakeUser.email)
-await signIn.locator('input[type="password"]').fill('stub-password')
-await signIn.locator('button[type="submit"]').click()
-await page.waitForTimeout(1200)
-/* The signed-in card replaces the sign-in form; that is the proof it worked. */
-await page
-  .locator('section[aria-label="Administrator session"]')
-  .waitFor({ timeout: 15000 })
-  .catch(() => {})
-check('the suite signs in as the administrator',
-  (await page.locator('section[aria-label="Administrator session"]').count()) === 1)
+/*
+ * Confirm the write path is authorised, and that it took no prompt to arrange.
+ *
+ * The seeded session is what authorises the writes below; this checks it is actually
+ * in place, and - the part that matters for this change - that the panel asked for
+ * nothing on the way in.
+ */
+check('the harness seeded a writable session', (await hasWritableSession(page)) === true,
+  'no session was seeded')
+check('and the panel asked for nothing to arrange it',
+  (await authControls(page)).length === 0, (await authControls(page)).join(', '))
 
 /*
  * Interactions are scoped to the panel body. In the wide layout the first row's
@@ -462,16 +462,20 @@ check('REQ1 it says why it is unavailable',
   await bottomDone.getAttribute('title'))
 
 /*
- * The panel is a portal that unmounts when closed. The one reliable way to open
- * it again is the DevBar's own "Manage content" button, which is where a person
- * would go.
+ * The panel is a portal that unmounts when closed. Reopening it means pressing
+ * "+ ADD" again, which is where a person would go, and there is nothing to unlock
+ * the second time either.
  */
 const openPanel = async () => {
   if ((await page.locator('.dev-panel').count()) === 1) return true
-  await page.locator('button', { hasText: 'Manage content' }).first()
-    .click({ timeout: 8000 })
-    .catch(() => {})
-  await page.locator('.dev-panel').waitFor({ timeout: 8000 }).catch(() => {})
+  /* "+ ADD" lives on the catalogue, so go there first when necessary. */
+  if ((await page.locator('.btn--add').count()) === 0) {
+    await dismissPanel()
+    await page.goto(`${BASE}/`, { waitUntil: 'networkidle' })
+    await page.locator('.exp-card').first().waitFor({ timeout: 20000 })
+  }
+  await page.locator('.btn--add').click({ timeout: 8000 }).catch(() => {})
+  await page.locator('.dev-panel').waitFor({ timeout: 10000 }).catch(() => {})
   return (await page.locator('.dev-panel').count()) === 1
 }
 
@@ -485,8 +489,6 @@ const dismissPanel = async () => {
 }
 
 /* Open an experiment and edit it, so there is genuinely unsaved work. */
-await page.locator('button').filter({ hasText: /^\s*Experiments\s*$/ }).first().click()
-await page.waitForTimeout(400)
 await panelBody.locator('button', { hasText: 'Edit' }).last().click()
 await sessionsCard.waitFor({ timeout: 10000 })
 await page.waitForTimeout(500)
@@ -571,8 +573,6 @@ check('REQ7 reopening the panel disables bottom Done again',
 
 /* ---- existing experiments still work, still saveable ---- */
 await openPanel()
-await panelBody.locator('button').filter({ hasText: /^\s*Experiments\s*$/ }).first()
-  .click().catch(() => {})
 await page.waitForTimeout(500)
 
 const listed = await panelBody.locator('.dev-line').count()
@@ -604,9 +604,9 @@ await dismissPanel()
 await openPanel()
 await page.waitForTimeout(500)
 if ((await page.locator('.dev-panel').count()) === 1) {
-  await page.locator('button').filter({ hasText: /^\s*Experiments\s*$/ }).first().click()
+  await openPanel()
   await page.waitForTimeout(400)
-  await panelBody.locator('button', { hasText: 'Add experiment' }).first().click()
+  await panelBody.locator('button', { hasText: '+ Add new experiment' }).first().click()
   await sessionsCard.waitFor({ timeout: 10000 })
   await page.waitForTimeout(500)
 

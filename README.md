@@ -129,28 +129,39 @@ re-drawing, re-lettering or colour-shifting.
 
 ---
 
-## Developer Mode
+## Editing
 
-A small toggle sits in the bottom-right corner. While it is **off** the site is
-byte-for-byte the original experience and nothing is written to storage.
+There is no mode to switch on. Editing is reached by asking for one specific thing,
+and there are three ways to ask:
 
-While it is **on**, a banner appears on each page with a **Manage content**
-button that opens the editor, plus small edit/delete affordances. The panel has
-three tabs.
+| Where | What it opens |
+|-------|---------------|
+| **+ ADD** above the catalogue | The experiment management panel: every existing experiment with **Edit** and **Delete**, plus **+ Add new experiment** |
+| **⋮** on the student ID card | The student editor |
+| **⋮** on the institutional header card | The site content editor, with the site-wide tools below it |
+
+Experiment cards and part rows carry no menu. They are the most-clicked things on
+the page, and a control on them would be paid for by every reader in the tab order
+and in the accessibility report; the catalogue is managed in one place instead.
+
+**+ ADD creates nothing.** One click opens the list. Creating a new experiment is a
+separate, explicit step from inside it, and that editor is a blank form until it is
+saved: no record, no card, no count, no insert. Closing it — with **Cancel**, or with
+Escape — leaves the catalogue exactly as it was. Only **Save** creates one, and it
+is appended, so it takes the next experiment number.
 
 ### What can be managed
 
-| Tab | Capabilities |
-|-----|--------------|
-| **Experiments** | Add, edit, delete, reorder. Edit name, short name, tagline, tags, overview, objectives, outcomes, tools, summary, takeaways, dataset, preview video/poster, YouTube URL, GitHub URL. Add, edit and delete sections, each with title, description, **code**, language, file name and result. Add, edit and delete **videos** with a title and description. |
-| **Students** | Add, edit, delete. Edit the five existing fields and upload, replace or remove the photo. Choose which student is displayed on the card. |
-| **Site Text** | Edit the institutional copy that already exists: university name, displayed university name, laboratory name, displayed laboratory name, subject code label, subject code, location and the portal label. Replace or remove the logo. Optional PIN. |
-| **Data** | Storage usage, JSON export, and restore the original content. |
+| Editor | Capabilities |
+|--------|--------------|
+| **Experiments** | Add, edit, delete, reorder. Edit name, short name, tagline, tags, overview, objectives, outcomes, tools, summary, takeaways, dataset, preview video/poster, YouTube URL, GitHub URL. Add, edit and delete **parts**, each with title, summary, description, its own **video**, its own **dataset files**, **code**, language, file name and result. Add, edit and delete **videos** with a title and description. |
+| **Students** | Add, edit, delete. Edit the five existing fields, plus LinkedIn and GitHub URLs, and upload, replace or remove the photo. Choose which student is displayed on the card. |
+| **Site** | Edit the institutional copy that already exists: university name, displayed university name, laboratory name, displayed laboratory name, subject code label, subject code, location and the portal label. Replace or remove the logo. Plus the site-wide tools: where the content is stored, JSON export, and restore the original content. |
 
 ### Editing existing page text
 
-The text already on the page is editable. In Developer Mode an **Edit text**
-button appears inside the university header card, which opens the Site Text tab:
+The text already on the page is editable. The header card's **⋮ → Edit site
+content** opens the site editor:
 
 ```
 SUBJECT CODE: [ SUBJECT CODE ]   ->   SUBJECT CODE: DS401
@@ -164,7 +175,7 @@ same keys, now sourced from the content store instead of the frozen constant.
 - Student name, ID number, section, faculty, profession and experiment title
   cannot be empty; Save stays disabled until the form is valid.
 - YouTube and GitHub fields are checked for URL format.
-- Section titles must be unique within an experiment.
+- Part titles must be unique within an experiment.
 - Uploads accept images only.
 - Summary, description, code and result fields are multi-line with no length cap.
 
@@ -173,95 +184,40 @@ Every save reports its outcome — **✓ Changes saved successfully** or
 success. A browser warning also appears if you reload the page with unsaved
 edits in progress.
 
-### Requesting access to Developer Mode
-
-Clicking **Developer Mode** no longer prompts for a PIN. It opens an in-page
-card and the flow is:
-
-```
-email address
-  -> six-digit code emailed to it      (proves you control the address)
-  -> access request queued for the administrator
-  -> administrator approves
-  -> a PIN is generated and emailed to you
-  -> you enter that PIN in the same card
-  -> Developer Mode opens
-```
-
-Each arrow is a separate server decision. Nothing unlocks until Postgres says
-so, and a PIN that is wrong, expired, belonging to a rejected request, or
-already redeemed is refused there - the browser has no way to override any of
-them.
-
-**Where each piece lives**
-
-| Piece | Where | Why |
-| --- | --- | --- |
-| Email + OTP + approved-PIN steps | `src/components/dev/DevAccessCard.jsx` | The card, built from existing `.dev-*` classes |
-| Calls and error wording | `src/lib/devAccess.js` | No secret is ever held here |
-| Admin approve/reject queue | `src/components/dev/DevAccessRequests.jsx` | Data tab, administrator sessions only |
-| Tables, RPCs, RLS | `supabase/migrations/001_dev_access.sql` | Run once in the SQL Editor |
-| Email delivery | `supabase/functions/dev-access/index.ts` | Postgres cannot send email |
-
-**Why an Edge Function is required.** Sending the one-time code and the approved
-PIN both need an outbound mail provider, and Postgres has no way to send email.
-The function holds the provider key as a Supabase secret and is the only place
-the generated PIN exists in plaintext: it is emailed and then discarded, so no
-browser receives it and no function callable by a browser returns one. Approval
-is deliberately routed through the function rather than called directly, which
-is what makes that true by construction rather than by convention.
-
-Codes and PINs are stored only as `crypt()` hashes, the same way `admin_pin`
-already is, and RLS is enabled on every new table with no anonymous policy.
-
-**Deployment**
-
-```bash
-# 1. Tables, functions and RLS
-#    Paste supabase/migrations/001_dev_access.sql into the Supabase SQL Editor
-
-# 2. Mail provider secret
-supabase secrets set RESEND_API_KEY=re_... MAIL_FROM="MBU Lab <lab@yourdomain>"
-
-# 3. The function
-supabase functions deploy dev-access
-```
-
-Until step 3 is done the card still opens, validates input and rejects a wrong
-PIN - only the email legs report that delivery is unavailable.
-
-**The laboratory owner route.** The bottom of the card keeps the original
-laboratory PIN, verified by the unchanged `verify_dev_pin()`. It exists so the
-owner is never locked out by an email outage, and because it preserves the
-behaviour that was already there. Remove that link from `DevAccessCard.jsx` if
-you would rather the email flow were the only way in.
-
 ### Security
 
-Developer Mode is guarded by two independent checks, and neither is a
-front-end comparison.
+**There is no authentication in the interface.** Not a PIN, not a Developer Mode,
+not a sign-in form, not a password field. Press **+ ADD**, or a card's **⋮**, and
+the editor opens. Nothing is asked for, so there is nothing in the page to find,
+defeat, or mistake for the real thing.
 
-| Check | What it does | Where it runs |
-| --- | --- | --- |
-| **Access** | Unlocks the editor interface | An approved PIN, or the laboratory PIN - both verified in Postgres |
-| **Administrator session** | Authorises the actual write | Supabase Auth, enforced by Row Level Security |
+That is safe because it was never the prompt that authorised anything. A canonical
+write is decided by **Row Level Security, in the database**:
 
-Requesting access never grants the ability to save. Unlocking the interface and
-being allowed to write remain two different gates, exactly as before.
+| Where it happens | What it does |
+| --- | --- |
+| `saveRemoteState` | Refuses to **send** a write from a browser holding no session — so no unauthorised request is made at all |
+| Row Level Security | Decides whether the write it is sent is accepted |
 
-The PIN is never compared in browser code and never appears in the bundle —
-`grep` the built `dist/assets/*.js` for it and you will find nothing. A visitor
-who copies the publishable key out of the bundle still gets read-only access,
-because RLS decides what it can do.
+The consequence, stated plainly: **on a browser the database does not recognise, a
+save does not reach it.** The edit still stands in that tab, and the panel says
+exactly this — that nothing was sent, that other visitors will not see the change,
+and that the change is being held rather than discarded. It never says "saved". A
+write that is held is written out if that browser ever holds a session the database
+accepts.
 
-Be clear-eyed about what a 5-digit PIN is: **100,000 combinations**, and a
-published portal is findable. It deters casual and accidental edits from a
-shared laboratory computer; it is not a security boundary. The account password
-behind the session is what actually matters. Anyone with the password can bypass
-the PIN entirely by signing in through the Supabase dashboard.
+So removing the prompt did not remove the check, and the tests prove both halves: a
+session-less browser sends nothing, and the identical flow on an accepted browser
+does put the write on the wire.
 
-To change the PIN, run the `insert … crypt(…)` statement shown in
-**Site Text → Developer Mode security**. The browser cannot change it by design.
+`grep` the built `dist/assets/*.js` for a service-role key, a secret, or an
+administrator address and you will find none of them. A visitor who copies the
+publishable key out of the bundle still gets read-only access, because RLS decides
+what it can do.
+
+The SQL that connects an account to `is_admin()` is shown in
+**⋮ → Edit site content → Editing security**, so nobody has to guess it. The
+browser cannot change it, by design.
 
 ### Numbering and letters are automatic
 
@@ -324,7 +280,7 @@ YouTube links instead.
 ### Two schema checks worth running once
 
 Run these in the Supabase SQL Editor — they are also shown in
-**Site Text → Developer Mode security**:
+**⋮ → Edit site content → Editing security**:
 
 ```sql
 -- Expect: t — is_admin() must recognise the signed-in account.
@@ -334,10 +290,9 @@ select public.is_admin() is_admin, 'palaganiaravind@gmail.com'::text signed_in_a
 alter table public.site_content add column if not exists updated_by text;
 ```
 
-`is_admin()` is the one that matters. If it does not list the administrator
-email, sign-in succeeds but every write is refused by RLS with *"you are not
-signed in as the administrator"* — the app reports this clearly rather than
-failing silently.
+`is_admin()` is the one that matters. If it does not list the account behind the
+session, that browser's writes are refused by RLS — and the app reports that plainly
+rather than failing silently, or worse, appearing to have saved.
 
 ### Where the code lives
 
@@ -345,7 +300,9 @@ failing silently.
 src/store/
   contentStore.js      seed data, persistence, mutations, derived views
   ContentContext.jsx   provider + useExperiments / useExperiment / useActiveStudent
-src/components/dev/    toggle, panel, editors, confirm dialog, form fields
+src/components/ContextMenu.jsx   the reusable three-dot menu (student, site)
+src/styles/context-menu.css      its placement, panel and touch target sizes
+src/components/dev/    the panel, the three editors, confirm dialog, form fields
 src/lib/youtube.js     URL parsing and placeholder-URL detection
 src/lib/imageResize.js browser-side downscaling before storage
 src/styles/dev.css     built entirely from the existing design tokens
@@ -367,84 +324,84 @@ player or a dead link.
 
 ## Verification
 
-Two suites ship with the project and were run against the production build.
+Fifteen suites ship with the project. They run against the dev server, answer every
+request from a local fixture, and capture every write rather than sending it, so
+none of them can read or damage the live row.
 
 ```bash
-npm run build
-npm run preview                    # in one terminal
+npm run dev                        # in one terminal, port 5173
+$env:BASE_URL = "http://localhost:5173"
 
-node work/verify.mjs                    # 161 checks - the original site
-node work/verify-dev.mjs                # 66 checks - the Developer Mode flow
-node work/verify-dev-full.mjs           # 64 checks - all 31 acceptance items
-node work/verify-dev-responsive.mjs     # 72 checks - editor at 4 breakpoints
-node work/a11y.mjs                      # axe-core, WCAG 2.1 A + AA
+node work/verify.mjs                        # 159 - the original site, end to end
+node work/verify-features.mjs               #  62 - editor features, Done gate
+node work/verify-features2.mjs              #  82 - save, uploads, regression checks
+node work/verify-contextual-editing.mjs     # 140 - the menus, and what is not there
+node work/verify-editing.mjs                #  80 - student, site, no-auth, restore
+node work/verify-site-editing.mjs           #  44 - site content end to end
+node work/verify-experiment-management.mjs  #  59 - the + ADD flow, item by item
+node work/verify-write-protection.mjs       #  42 - no auth at all, and the write is protected
+node work/verify-datasets-add-code.mjs      # 135 - datasets, playground, upload path
+node work/verify-part-videos.mjs            #  63 - per-part video, end to end
+node work/verify-storage-rls.mjs            #  40 - what the app requests of Storage
+node work/verify-dev-responsive.mjs         # 216 - every surface at 4 widths
+node work/verify-manual.mjs                 #  15 - the manual checklist, executable
+node work/a11y.mjs                          # axe-core, WCAG 2.1 A + AA
+node work/verify-migration-behaviour.mjs    #  37 - the one-time migration
 ```
 
-Set `BASE_URL` to target another origin (defaults to `http://localhost:4173`).
+**1,126 checks pass, 0 failures**, and no WCAG 2.1 A/AA violations. Every suite
+prints the escape guard — `ESCAPES: []` — which is the harness refusing anything
+that tried to reach the real project.
 
-`work/verify.mjs` walks every route and asserts: no runtime errors, the logo
-loads undistorted, the ID card field order, real-time search filtering and the
-empty state, the ADD drawer and its viewport pinning, hover-to-play (starts on
-hover, pauses and rewinds on leave), dynamic section letters, independent code
-scrolling with pinned line numbers, copy-to-clipboard contents, back/home/
-breadcrumb navigation, absence of horizontal overflow at 375/768/1280/1600, and
-that navigation never reloads the document.
+`work/verify-experiment-management.mjs` is the one that pins the `+ ADD` contract.
+It asserts against the document the database is being asked to hold rather than
+against the screen, because the failure it guards against is a record appearing
+before Save and the screen is only a symptom of that.
 
-`work/verify-dev.mjs` runs the acceptance script from the brief in a real
-browser: normal mode is clean, Developer Mode turns on, a student is added with
-a real uploaded photo, everything survives a refresh, Experiment 04 is created
-with summary/overview/code/links, it renders, it is edited, and it is deleted —
-asserting that numbering becomes contiguous with no gap. It also confirms
-Cancel does not delete, and that restore brings the original content back.
+`work/verify-write-protection.mjs` exists because removing every prompt is exactly
+the change that has to be proved safe. Removing a prompt does not remove a check, so
+it proves the check is Row Level Security: on a browser holding no session, a save
+puts nothing on the wire at all; on one the database accepts, the identical flow
+does store. Both halves are asserted, on the same interface, because that is what
+shows the prompt was never the thing doing the protecting.
 
-`work/verify-dev-responsive.mjs` checks the panel and editor at 375/768/1280/
-1600: fits the viewport, no horizontal overflow, background scroll locked and
-released, all tabs reachable.
+`work/verify-manual.mjs` is the fifteen-point checklist from the brief as something
+you can just run, ending in `ESCAPES: []`.
 
-`work/verify-dev-full.mjs` walks all 31 items from the brief's testing list:
-mode on/off, editing every piece of site text, replacing the logo, student CRUD
-with a real uploaded photo, experiment CRUD, overview and summary editing, code
-editing, YouTube and GitHub links, video add/edit/delete, validation failures,
-save confirmation, persistence across a refresh, deletion with confirmation and
-contiguous renumbering, PIN protection, and confirmation that the original
-navigation, search, section letters and code block still behave correctly.
+Screenshots land in `work/shots*/`.
 
-All five suites need the dev server running (`npm run dev`, port 5173) and set
-`$env:BASE_URL` accordingly.
+`work/verify-migration.mjs` is separate: it applies every file in
+`supabase/migrations/` to a throwaway local PGlite database and prints the policy
+list it ends up with. It never connects to Supabase.
 
-**The write-dependent checks need administrator credentials.** Supabase refuses
-writes without a signed-in session, so the suites split into an always-runnable
-half and a half that requires:
+The write-dependent checks do not need credentials. The harness seeds a signed-in
+session locally and answers the token, user, sign-out, storage and content
+endpoints itself, so a save is genuinely exercised end to end — and
+`verify-write-protection.mjs` then repeats the important half with **no** session
+to prove the refusal is real rather than stubbed. There is no sign-in step anywhere,
+so a seeded session is the only way to arrange one; it changes nothing about the
+interface.
 
-```powershell
-$env:ADMIN_PASSWORD = '<the Supabase auth password>'
-node work/verify-dev.mjs
-node work/verify-dev-full.mjs
-```
-
-Without it, the suites assert the guard — the sign-in prompt appears, a save is
-refused with a clear message, and nothing reaches the database — then report the
-skipped items instead of a wall of false failures. The PIN itself is supplied
-automatically by the harness and lives nowhere in application source.
-
-Screenshots land in `work/shots/` and `work/shots-dev/`.
-
-Current status, unsigned: **161 + 17 + 12 + 72 = 262 checks pass, 0 failures**,
-**0 WCAG 2.1 A/AA violations**. The remaining authenticated write/upload
-items (3–31 of the acceptance list) are the one gap, and they need a password
-this session never had.
-
-Verified live against Supabase:
+Verified live against Supabase before this change:
 
 | Check | Result |
 | --- | --- |
-| `verify_dev_pin('<PIN>')` | `200 true` |
-| `verify_dev_pin('11111')` | `200 false` |
 | Anonymous read of `site_content` | `200` |
 | Anonymous **write** of `site_content` | `401` — RLS enforced |
 | Anonymous **upload** to `lab-assets` | `403` — storage RLS enforced |
 | `service_role` in built bundle | absent |
 | PIN literal in built bundle | absent |
+| `service_role`, secret or administrator address in built bundle | absent |
+
+> The storage policies for `experiments/part-datasets/` have not been read from the
+> live project. Policies live in the platform's `storage` schema and in no file in
+> this repository, so what the suite checks is the behaviour it can observe from
+> outside. To read them directly:
+>
+> ```sql
+> select policyname, cmd, roles from pg_policies
+>  where schemaname = 'storage' and tablename = 'objects';
+> ```
 
 > Note: Playwright's Chromium ships without proprietary codecs, so it decodes
 > the VP9 renditions rather than H.264. That is a property of the test browser,

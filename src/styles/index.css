@@ -11,7 +11,12 @@
  *
  * The code editor's editable layers live in media.css, next to the existing
  * .code rules, because the editor is that code block rather than a new surface.
+ *
+ * context-menu.css holds the three-dot contextual menus. It is imported after
+ * pages.css so its positioning rules win over the card rules it deliberately sits
+ * on top of, and before dev.css so the editor surface is still the last layer.
  */
 @import './playground.css';
-/* Developer Mode is the last layer so it can always win on specificity. */
+@import './context-menu.css';
+/* The editor surface is last so it can always win on specificity. */
 @import './dev.css';

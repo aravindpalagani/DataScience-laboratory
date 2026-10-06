@@ -1,132 +1,10 @@
 /* ==========================================================================
-   Developer Mode
+   The editor surface
 
    Every value here comes from the existing tokens in tokens.css. Nothing
    introduces a new colour, radius, shadow or font family, so the editing
    surfaces read as part of the same product rather than a bolted-on admin tool.
    ========================================================================== */
-
-/* ==================================================================
-   The toggle - deliberately small and out of the way
-   ================================================================== */
-.dev-toggle {
-  position: fixed;
-  right: var(--sp-4);
-  /*
-   * Raised clear of the sticky ID-card rail: at the old offset the pill sat on
-   * top of the student card's fields on desktop.
-   */
-  bottom: calc(var(--sp-4) + 4.25rem);
-  z-index: calc(var(--z-sticky) + 5);
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  padding: 0.5rem 0.75rem 0.5rem 0.5rem;
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  color: var(--ink-500);
-  background: rgba(255, 255, 255, 0.9);
-  border: 1px solid var(--line);
-  border-radius: var(--r-pill);
-  box-shadow: var(--shadow-md);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  transition:
-    color var(--dur-2) var(--ease-out),
-    border-color var(--dur-2) var(--ease-out),
-    box-shadow var(--dur-2) var(--ease-out),
-    transform var(--dur-2) var(--ease-out);
-}
-
-.dev-toggle:hover {
-  color: var(--ink-900);
-  border-color: var(--line-strong);
-  transform: translateY(-1px);
-  box-shadow: var(--shadow-lg);
-}
-
-.dev-toggle__switch {
-  position: relative;
-  width: 2rem;
-  height: 1.125rem;
-  flex: none;
-  background: var(--ink-200);
-  border-radius: var(--r-pill);
-  transition: background-color var(--dur-2) var(--ease-out);
-}
-
-.dev-toggle__switch::after {
-  content: '';
-  position: absolute;
-  top: 0.1875rem;
-  left: 0.1875rem;
-  width: 0.75rem;
-  height: 0.75rem;
-  background: #fff;
-  border-radius: 50%;
-  box-shadow: var(--shadow-xs);
-  transition: transform var(--dur-2) var(--ease-spring);
-}
-
-/*
- * While Developer Mode is on the pill would otherwise sit over card content at
- * the bottom of a long page, so it shrinks to a compact badge. Tapping it still
- * toggles the mode off, and the ribbon carries the "Manage content" action.
- */
-.dev-toggle.is-on .dev-toggle__label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.dev-toggle.is-on {
-  padding-right: 0.5rem;
-  color: var(--mbu-red-600);
-  border-color: var(--mbu-red-100);
-  background: rgba(253, 241, 241, 0.94);
-}
-
-.dev-toggle.is-on .dev-toggle__switch {
-  background: var(--mbu-red);
-}
-
-.dev-toggle.is-on .dev-toggle__switch::after {
-  transform: translateX(0.875rem);
-}
-
-.dev-toggle__label {
-  display: none;
-}
-
-@media (min-width: 640px) {
-  .dev-toggle__label {
-    display: inline;
-  }
-}
-
-/*
- * Below the desktop breakpoint the ID card is stacked into the page flow
- * rather than pinned, so the pill can sit low without covering it.
- */
-@media (max-width: 1023px) {
-  .dev-toggle {
-    bottom: var(--sp-3);
-    right: var(--sp-3);
-  }
-}
-
-/* On phones the label is hidden, so no extra lift is needed. */
-@media (max-width: 639px) {
-  .dev-toggle {
-    bottom: var(--sp-3);
-  }
-}
 
 /* ==================================================================
    Editor panel
@@ -257,46 +135,6 @@
   font-size: var(--fs-xs);
   color: var(--ink-400);
   font-family: var(--font-mono);
-}
-
-/* ---- tabs ---- */
-.dev-tabs {
-  display: flex;
-  gap: var(--sp-1);
-  padding: var(--sp-2) var(--sp-5) 0;
-  border-bottom: 1px solid var(--line);
-  flex: none;
-}
-
-.dev-tab {
-  position: relative;
-  padding: var(--sp-3) var(--sp-4);
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  color: var(--ink-500);
-  border-radius: var(--r-xs) var(--r-xs) 0 0;
-  transition:
-    color var(--dur-2) var(--ease-out),
-    background-color var(--dur-2) var(--ease-out);
-}
-
-.dev-tab:hover {
-  color: var(--ink-900);
-  background: var(--surface-3);
-}
-
-.dev-tab.is-active {
-  color: var(--mbu-red-600);
-}
-
-.dev-tab.is-active::after {
-  content: '';
-  position: absolute;
-  inset-inline: var(--sp-3);
-  bottom: -1px;
-  height: 2px;
-  background: var(--mbu-red);
-  border-radius: var(--r-pill);
 }
 
 /* ==================================================================
@@ -613,59 +451,6 @@
   flex-wrap: wrap;
 }
 
-/* ==================================================================
-   Edit-mode affordances on the live site
-   Only rendered while Developer Mode is on.
-   ================================================================== */
-.dev-ribbon {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  padding: var(--sp-3) var(--sp-4);
-  margin-bottom: var(--sp-5);
-  font-size: var(--fs-sm);
-  color: var(--mbu-red-700);
-  background: var(--mbu-red-050);
-  border: 1px solid var(--mbu-red-100);
-  border-left: 3px solid var(--mbu-red);
-  border-radius: var(--r-sm);
-  animation: dev-slide-down var(--dur-2) var(--ease-out);
-}
-
-@keyframes dev-slide-down {
-  from {
-    opacity: 0;
-    transform: translateY(-6px);
-  }
-}
-
-.dev-ribbon__spacer {
-  flex: 1;
-}
-
-.dev-badge-corner {
-  position: absolute;
-  top: var(--sp-2);
-  right: var(--sp-2);
-  z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0.25rem 0.5rem;
-  font-size: 0.625rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: #fff;
-  background: rgba(209, 26, 34, 0.92);
-  border-radius: var(--r-xs);
-}
-
-/* Positioned host for the corner edit affordance. */
-.dev-host {
-  position: relative;
-}
-
 .dev-empty-note {
   padding: var(--sp-4);
   font-size: var(--fs-sm);
@@ -673,40 +458,6 @@
   background: var(--surface-2);
   border: 1px dashed var(--line-strong);
   border-radius: var(--r-md);
-}
-
-/* ==================================================================
-   Inline edit affordance on the live page
-   ================================================================== */
-.dev-inline-edit {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  align-self: flex-start;
-  padding: 0.3125rem 0.6875rem;
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  color: var(--mbu-red-600);
-  background: var(--mbu-red-050);
-  border: 1px solid var(--mbu-red-100);
-  border-radius: var(--r-pill);
-  transition:
-    background-color var(--dur-2) var(--ease-out),
-    border-color var(--dur-2) var(--ease-out),
-    transform var(--dur-2) var(--ease-out);
-}
-
-.dev-inline-edit:hover {
-  background: var(--mbu-red-100);
-  border-color: var(--mbu-red-600);
-  transform: translateY(-1px);
-}
-
-@media (min-width: 860px) {
-  .uni-card__body .dev-inline-edit {
-    align-self: flex-start;
-    order: -1;
-  }
 }
 
 /* ==================================================================
@@ -822,7 +573,7 @@
 }
 
 /*
- * On phones the stack sits above the Developer Mode pill so the two never
+ * On phones the stack sits above the editor trigger so the two never
  * overlap, and the pill stays reachable.
  */
 @media (max-width: 639px) {
@@ -978,89 +729,4 @@
   object-position: center;
   transform: none;
   padding: 12%;
-}
-
-/* ==================================================================
-   Developer Mode access card
-
-   The in-page card that replaced the old window.prompt. It reuses
-   .dev-card, .dev-input, .dev-btn and .badge rather than introducing
-   its own look, so it reads as part of the existing product.
-
-   Positioned above the toggle in the bottom-right corner, mirroring how
-   .dev-toggle is placed, and rendered through a portal so no ancestor
-   transform can make it position against the page instead of the
-   viewport.
-   ================================================================== */
-.dev-access {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-drawer);
-  pointer-events: none;
-}
-
-.dev-access__scrim {
-  position: absolute;
-  inset: 0;
-  background: rgba(7, 18, 40, 0.35);
-  backdrop-filter: blur(2px);
-  -webkit-backdrop-filter: blur(2px);
-  pointer-events: auto;
-  animation: dev-fade var(--dur-2) var(--ease-out);
-}
-
-.dev-access__card {
-  /*
-   * Sits directly above the toggle, which is offset by
-   * calc(var(--sp-4) + 4.25rem). The extra clearance keeps the card clear
-   * of the pill rather than overlapping it.
-   */
-  position: absolute;
-  right: var(--sp-4);
-  bottom: calc(var(--sp-4) + 4.25rem + 2.75rem);
-  z-index: 1;
-
-  width: min(24rem, calc(100vw - var(--sp-6)));
-  max-height: calc(100dvh - var(--sp-6));
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  box-shadow: var(--shadow-lg);
-  pointer-events: auto;
-  animation: dev-pop var(--dur-2) var(--ease-out);
-}
-
-/* Slide in from the toggle's edge on a phone, where it spans the width. */
-@media (max-width: 560px) {
-  .dev-access__card {
-    right: var(--sp-3);
-    left: var(--sp-3);
-    bottom: var(--sp-3);
-    width: auto;
-    max-height: min(80dvh, calc(100dvh - var(--sp-6)));
-  }
-}
-
-.dev-access__close {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 2rem;
-  height: 2rem;
-  margin-left: auto;
-  color: var(--ink-500);
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--r-pill);
-  cursor: pointer;
-  transition:
-    color var(--dur-2) var(--ease-out),
-    background-color var(--dur-2) var(--ease-out),
-    border-color var(--dur-2) var(--ease-out);
-}
-
-.dev-access__close:hover {
-  color: var(--ink-900);
-  background: var(--surface-2);
-  border-color: var(--line);
 }

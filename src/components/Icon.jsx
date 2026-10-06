@@ -261,6 +261,25 @@ const ICONS = {
       <path d="M12 2.2A9.8 9.8 0 0 0 8.87 21.35c.49.09.67-.21.67-.47v-1.83c-2.73.59-3.31-1.16-3.31-1.16-.45-1.14-1.09-1.44-1.09-1.44-.89-.61.07-.6.07-.6.98.07 1.5 1.01 1.5 1.01.88 1.5 2.3 1.07 2.86.82.09-.63.34-1.07.62-1.32-2.18-.25-4.47-1.09-4.47-4.84 0-1.07.38-1.95 1.01-2.63-.1-.25-.44-1.25.1-2.6 0 0 .82-.26 2.7 1a9.3 9.3 0 0 1 4.93 0c1.88-1.26 2.7-1 2.7-1 .54 1.35.2 2.35.1 2.6.63.68 1.01 1.56 1.01 2.63 0 3.76-2.29 4.59-4.48 4.83.36.31.67.91.67 1.84v2.89c0 .26.18.57.68.47A9.8 9.8 0 0 0 12 2.2Z" />
     </g>
   ),
+  /*
+   * The three-dot control that opens a contextual menu.
+   *
+   * Drawn as three dots rather than reusing another glyph: this is the single
+   * affordance a visitor must recognise, and a generic "list" or "filter" icon
+   * would read as a filter. Three filled circles at the standard menu spacing.
+   */
+  more: (
+    <g stroke="none" fill="currentColor">
+      <circle cx="12" cy="5.2" r="1.75" />
+      <circle cx="12" cy="12" r="1.75" />
+      <circle cx="12" cy="18.8" r="1.75" />
+    </g>
+  ),
+  linkedin: (
+    <g stroke="none" fill="currentColor">
+      <path d="M6.94 5.5a1.94 1.94 0 1 1-3.88 0 1.94 1.94 0 0 1 3.88 0ZM3.2 8.93h3.55V21H3.2V8.93Zm5.68 0h3.4v1.65h.05c.47-.86 1.63-1.76 3.35-1.76 3.58 0 4.24 2.24 4.24 5.16V21h-3.55v-5.53c0-1.32-.03-3.02-1.9-3.02-1.9 0-2.19 1.44-2.19 2.92V21H8.88V8.93Z" />
+    </g>
+  ),
 }
 
 export default function Icon({ name, size = 20, strokeWidth = 1.7, className = '', title, ...rest }) {

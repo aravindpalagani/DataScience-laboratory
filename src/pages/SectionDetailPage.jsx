@@ -1,7 +1,6 @@
 import { Link, Navigate, useParams } from 'react-router-dom'
 import { getAdjacentSections, getSectionById } from '../data/experiments.js'
-import { useExperiment, useContent } from '../store/ContentContext.jsx'
-import { DevBar } from '../components/dev/DevBar.jsx'
+import { useExperiment } from '../store/ContentContext.jsx'
 import { sectionPath } from '../components/ContextBar.jsx'
 import CodeBlock from '../components/CodeBlock.jsx'
 import FileDownload from '../components/FileDownload.jsx'
@@ -22,7 +21,6 @@ export default function SectionDetailPage() {
 
   const experiment = useExperiment(experimentId)
   const section = getSectionById(experiment, sectionId)
-  const { devMode, openDevPanel } = useContent()
 
   if (!experiment || !section) return <Navigate to="/not-found" replace />
 
@@ -31,14 +29,6 @@ export default function SectionDetailPage() {
 
   return (
     <>
-      {devMode && (
-        <DevBar onOpen={openDevPanel}>
-          <span className="dev-hint">
-            Editing part {section.sectionLetter} · {experiment.displayNumber}
-          </span>
-        </DevBar>
-      )}
-
       <div className="detail">
         {/* ------------------------------------------------ video column */}
         <div className="detail__media">
@@ -100,6 +90,15 @@ export default function SectionDetailPage() {
             <p className="page-head__lead">
               {experiment.experimentName}
             </p>
+
+            {/*
+              No menu on this heading.
+
+              Part fields live in the experiment editor - the single editor that
+              already holds every part - which is reached from "+ ADD" on the home
+              page. Putting a button in the heading would give the most-read block
+              on the page a control whose only job is to find that editor.
+            */}
           </header>
 
           {/* ------------------------------------------- summary */}

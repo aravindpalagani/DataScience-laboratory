@@ -2,7 +2,7 @@
    File download
 
    A plain read-only link. There is deliberately no upload or remove affordance
-   here: changing a file is Developer Mode only, and that control does not appear
+   here: changing a file is editor-only, and that control does not appear
    on any public page.
    ========================================================================== */
 
@@ -63,7 +63,7 @@
 }
 
 /* ==========================================================================
-   Developer Mode: the file row shown next to a chosen file
+   The editor: the file row shown next to a chosen file
    ========================================================================== */
 
 .dev-file {
@@ -160,7 +160,7 @@
 /* ==========================================================================
    A part's own video
 
-   Used by the part page, the part list on the overview and the Developer Mode
+   Used by the part page, the part list on the overview and the experiment editor
    preview, so a part's video looks the same wherever it is shown.
 
    The hover variant is a real <video> element, not a still image: there is no
@@ -341,7 +341,7 @@
   display: none;
 }
 
-/* ---- Developer Mode: the per-part video block ---- */
+/* ---- the editor: the per-part video block ---- */
 
 .part-video-field {
   margin: 0;
