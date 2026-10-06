@@ -26,6 +26,7 @@ import {
   MAX_BYTES,
   PROXY_MAX_BYTES,
   allowedExtensionsFor,
+  absoluteStorageUrl,
   classifyUpload,
   createAssetUploadHandler,
   extensionOf,
@@ -824,6 +825,97 @@ console.log('\n15. The classifier, called directly')
 
   check('MIME case does not matter',
     classifyUpload('partVideo', 'a.mp4', 'VIDEO/MP4').ok === true)
+}
+
+/* ===================================================================
+   16. the signed-upload URL must point at Storage, not at this site
+   =================================================================== */
+console.log('\n16. The signed-upload URL is absolute and on the Storage host')
+
+{
+  /*
+   * This is the exact shape Storage returns, reproduced from a live production
+   * response: a path RELATIVE to the storage root, with the token already in the
+   * query string. supabase-js resolves that against https://<project>/storage/v1
+   * before using it, which is why passing it through unchanged sent every large
+   * upload to this site's own host and returned a Vercel 404.
+   */
+  const RELATIVE_MINT = '/object/upload/sign/lab-assets/experiments/part-videos/clip.mp4?token=a.signed.token'
+  const ABSOLUTE_MINT = 'https://project.supabase.co/storage/v1/object/upload/sign/lab-assets/x.mp4?token=b.signed.token'
+
+  const withSign = (minted) =>
+    createAssetUploadHandler({
+      fetchImpl: async (url) =>
+        String(url).includes('/upload/sign/')
+          ? new Response(JSON.stringify({ url: minted, token: 'a.signed.token' }), { status: 200 })
+          : new Response('{}', { status: 200 }),
+    })
+
+  const relative = await withSign(RELATIVE_MINT)({
+    method: 'POST',
+    headers: {},
+    bodyText: JSON.stringify({ ...clip }),
+    env: ENV,
+  })
+
+  check('a large file still takes the signed route', relative.body.mode === 'signed', relative.body.mode)
+  check('the URL Storage minted relatively is made absolute',
+    relative.body.uploadUrl.startsWith('https://project.supabase.co/storage/v1/'),
+    relative.body.uploadUrl)
+  check('and the storage path is intact inside it',
+    relative.body.uploadUrl.includes('/object/upload/sign/lab-assets/experiments/part-videos/'),
+    relative.body.uploadUrl)
+  check('the grant travels with it',
+    relative.body.uploadUrl.includes('token=') && Boolean(relative.body.token),
+    relative.body.uploadUrl.replace(/token=[^&]*/, 'token=…'))
+
+  /*
+   * The regression itself: a relative URL here is silently wrong, because the
+   * browser resolves it against the page origin and the upload lands on this site.
+   */
+  check('the URL is NEVER left relative',
+    !relative.body.uploadUrl.startsWith('/'), relative.body.uploadUrl)
+  check('and never points at this site',
+    !/localhost|127\.0\.0\.1/.test(relative.body.uploadUrl), relative.body.uploadUrl)
+
+  /* An absolute URL from Storage is passed through untouched. */
+  const absolute = await withSign(ABSOLUTE_MINT)({
+    method: 'POST',
+    headers: {},
+    bodyText: JSON.stringify({ ...clip }),
+    env: ENV,
+  })
+  check('an absolute URL is passed through unchanged',
+    absolute.body.uploadUrl === ABSOLUTE_MINT, absolute.body.uploadUrl)
+
+  /* The helper itself, including the shapes that must not be mangled. */
+  check('absoluteStorageUrl leaves an absolute URL alone',
+    absoluteStorageUrl('https://p.supabase.co', ABSOLUTE_MINT) === ABSOLUTE_MINT)
+  check('absoluteStorageUrl prefixes a rooted path',
+    absoluteStorageUrl('https://p.supabase.co', '/object/x') === 'https://p.supabase.co/storage/v1/object/x')
+  check('absoluteStorageUrl tolerates a trailing slash on the project URL',
+    absoluteStorageUrl('https://p.supabase.co/', '/object/x') === 'https://p.supabase.co/storage/v1/object/x')
+  check('absoluteStorageUrl tolerates a missing leading slash',
+    absoluteStorageUrl('https://p.supabase.co', 'object/x') === 'https://p.supabase.co/storage/v1/object/x')
+  check('absoluteStorageUrl returns nothing for nothing',
+    absoluteStorageUrl('https://p.supabase.co', '') === '')
+
+  /*
+   * The proxy route must NOT be affected: a small file is uploaded through this
+   * function and its URL is the site's own, which is correct there.
+   */
+  const small = await ask(createAssetUploadHandler({ fetchImpl: async () => new Response('{}', { status: 200 }) }), {
+    folder: 'experimentFile',
+    name: 'small.pdf',
+    size: 4096,
+    contentType: 'application/pdf',
+  })
+  check('the proxy route still returns a same-origin path',
+    small.body.mode === 'proxy' && small.body.uploadUrl.startsWith('/api/upload?path='),
+    small.body.uploadUrl)
+  check('and the two routes are deliberately different hosts',
+    small.body.uploadUrl.startsWith('/') && relative.body.uploadUrl.startsWith('https://'),
+    'proxy is relative, signed is absolute - that is the intent')
 }
 
 console.log('\n==========================================================')

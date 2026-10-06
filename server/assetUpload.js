@@ -710,6 +710,28 @@ async function putObject({ fetchImpl, projectUrl, serviceKey, path, bytes, conte
 }
 
 /**
+ * Turns a Storage signed-upload URL into one a browser can actually PUT to.
+ *
+ * Storage mints this as a path relative to its own storage root -
+ * `/object/upload/sign/<bucket>/<path>?token=...` - because supabase-js resolves it
+ * against the storage base itself before using it.
+ *
+ * Handing that path to a browser unchanged is the bug this fixes: the browser
+ * resolves a relative URL against the PAGE origin, so the upload was sent to this
+ * site's own host and came back as a Vercel 404 - `NOT_FOUND bom1::...`, which is a
+ * Vercel request id, not anything Supabase ever said. It reached the wrong host.
+ *
+ * Storage also returns an absolute URL in some versions, so both shapes are handled.
+ */
+export function absoluteStorageUrl(projectUrl, url) {
+  const value = String(url || '').trim()
+  if (!value) return ''
+  if (/^https?:\/\//i.test(value)) return value
+  const base = `${String(projectUrl).replace(/\/+$/, '')}/storage/v1`
+  return value.startsWith('/') ? `${base}${value}` : `${base}/${value}`
+}
+
+/**
  * Asks Storage for a signed upload URL for one path.
  *
  * The grant lives in the returned token, not in any credential the browser holds,
@@ -740,11 +762,12 @@ async function mintUploadToken({ fetchImpl, projectUrl, serviceKey, path, now })
    * cheaper than a deployment failing because of a field name, and neither can be
    * influenced by the caller.
    */
-  const signedUrl = body?.url || body?.signed_url || body?.signedUrl
-  if (!signedUrl || !body?.token) return null
+  const minted = body?.url || body?.signed_url || body?.signedUrl
+  if (!minted || !body?.token) return null
 
   void expiresAt
-  return { signedUrl, token: body.token }
+  /* Absolute, or the browser would PUT the bytes to this site instead of Storage. */
+  return { signedUrl: absoluteStorageUrl(projectUrl, minted), token: body.token }
 }
 
 export { BUCKET, FOLDER_PREFIX, MAX_BYTES, PROXY_MAX_BYTES, SIGNED_TTL_SECONDS }
