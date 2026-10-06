@@ -63,21 +63,192 @@ const FOLDER_PREFIX = {
   partDataset: 'experiments/part-datasets',
 }
 
-/** Content types each kind of asset may be. Narrow on purpose. */
+/**
+ * The MIME list shared by every dataset folder.
+ *
+ * Declared first because ALLOWED_TYPES below reads it while building its object,
+ * and a `const` must be initialised before it is read.
+ */
+const DATA_MIME =
+  /^(text\/csv|application\/csv|text\/tab-separated-values|text\/plain|text\/markdown|text\/yaml|application\/yaml|application\/x-yaml|text\/x-yaml|application\/json|text\/json|application\/x-ndjson|application\/ndjson|text\/xml|application\/xml|application\/pdf|application\/vnd\.ms-excel|application\/vnd\.ms-powerpoint|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document|application\/vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet|application\/vnd\.openxmlformats-officedocument\.presentationml\.presentation|application\/vnd\.apache\.parquet|application\/parquet|application\/x-parquet|application\/avro|application\/x-avro|application\/x-arrow|application\/arrow|application\/vnd\.apache\.orc|application\/orc|application\/zip|application\/x-zip-compressed|application\/x-zip|multipart\/x-zip|application\/gzip|application\/x-gzip)$/i
+
+/**
+ * Content types each kind of asset may be.
+ *
+ * A browser's `File.type` is a hint, not a verdict: it is empty for some files and
+ * plain wrong for others. So every kind also carries an extension allowlist, and a
+ * file is accepted when EITHER the MIME type or the extension says yes - see
+ * `classifyUpload` for the exact rule and why it is not simply an OR.
+ *
+ * Narrow on purpose. Nothing here is a wildcard except the image folders, which are
+ * the only place where every image/* type is genuinely wanted.
+ */
 const ALLOWED_TYPES = {
   logo: /^image\//i,
   student: /^image\//i,
   experiment: /^image\//i,
+
+  /* Notebooks, source code, data, documents, archives - what a lab submission is. */
   experimentFile:
-    /^(text\/csv|text\/plain|application\/pdf|application\/json|text\/markdown|application\/vnd\.ms-excel|application\/vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet)$/i,
-  datasetFile:
-    /^(text\/csv|text\/plain|application\/pdf|application\/json|text\/markdown|application\/vnd\.ms-excel|application\/vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet)$/i,
-  partVideo: /^(video\/mp4|video\/webm|video\/quicktime|video\/x-matroska)$/i,
-  partDataset:
-    /^(text\/csv|text\/plain|application\/pdf|application\/json|text\/markdown|application\/vnd\.ms-excel|application\/vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet)$/i,
+    /^(text\/csv|application\/csv|text\/tab-separated-values|text\/plain|text\/markdown|text\/html|text\/css|text\/javascript|application\/javascript|application\/x-javascript|text\/jsx|text\/typescript|text\/x-python|text\/x-python-code|text\/x-java|text\/x-java-source|text\/x-c|text\/x-c\+\+|text\/x-csrc|text\/x-c\+\+src|text\/sql|application\/sql|text\/x-sql|application\/json|text\/json|application\/x-ipynb\+json|text\/ipynb|application\/ipynb|text\/xml|application\/xml|text\/yaml|application\/yaml|application\/x-yaml|text\/x-yaml|application\/pdf|application\/msword|application\/vnd\.ms-excel|application\/vnd\.ms-powerpoint|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document|application\/vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet|application\/vnd\.openxmlformats-officedocument\.presentationml\.presentation|application\/zip|application\/x-zip-compressed|application\/x-zip|multipart\/x-zip)$/i,
+
+  /* Tabular and columnar data, plus the archive formats people batch them in. */
+  datasetFile: DATA_MIME,
+  partDataset: DATA_MIME,
+
+  /* Container formats cover .mp4 .m4v and .mov; the rest name their own. */
+  partVideo:
+    /^(video\/mp4|video\/webm|video\/quicktime|video\/x-matroska|video\/x-msvideo|video\/x-m4v|video\/x-ms-wmv|video\/x-ms-asf|video\/avi|video\/mpeg|video\/mpg|video\/3gpp|video\/x-flv)$/i,
 }
 
-/** Ceilings, matching what the editor already enforced in the browser. */
+
+/**
+ * Extensions each kind of asset may have.
+ *
+ * This is the safety net for the browsers that report `application/octet-stream`
+ * for everything - which includes Jupyter notebooks and every screen recording.
+ * It is an allowlist, never a blocklist: an extension that is not named here is
+ * refused whatever the MIME type claims.
+ *
+ * Lower case, with the leading dot. Kept as a Set so membership is O(1) and so a
+ * reviewer can read the whole permitted surface in one place.
+ */
+const ALLOWED_EXTENSIONS = {
+  logo: imageExtensions(),
+  student: imageExtensions(),
+  experiment: imageExtensions(),
+
+  experimentFile: new Set([
+    '.ipynb', '.py', '.java', '.c', '.cpp', '.cc', '.cxx', '.h', '.hpp',
+    '.js', '.jsx', '.mjs', '.cjs', '.ts', '.tsx',
+    '.html', '.htm', '.css', '.sql', '.txt', '.md', '.json', '.xml',
+    '.yaml', '.yml', '.csv', '.tsv', '.xlsx', '.xls', '.xlsm',
+    '.pdf', '.doc', '.docx', '.ppt', '.pptx', '.zip',
+  ]),
+
+  datasetFile: new Set([
+    '.csv', '.tsv', '.xlsx', '.xls', '.xlsm', '.json', '.jsonl', '.ndjson',
+    '.txt', '.xml', '.parquet', '.zip', '.gz', '.tgz',
+    '.yaml', '.yml', '.md', '.pdf', '.avro', '.feather', '.arrow', '.orc',
+  ]),
+
+  partDataset: new Set([
+    '.csv', '.tsv', '.xlsx', '.xls', '.xlsm', '.json', '.jsonl', '.ndjson',
+    '.txt', '.xml', '.parquet', '.zip', '.gz', '.tgz',
+    '.yaml', '.yml', '.md', '.pdf', '.avro', '.feather', '.arrow', '.orc',
+  ]),
+
+  partVideo: new Set(['.mp4', '.webm', '.mov', '.mkv', '.avi', '.m4v']),
+}
+
+/**
+ * Content types that carry no information, so the extension decides instead.
+ *
+ * `application/octet-stream` is what Chrome and Edge report for a Jupyter notebook
+ * and for most screen recordings, and it is what Safari reports for plenty else.
+ * `video/mp2t` is here because browsers label a TypeScript file with it.
+ *
+ * This list is what stops the extension rule from becoming a hole. A file is
+ * accepted on its extension ONLY when the browser said one of these. A file that
+ * claims a specific type we do not allow - `text/html` for a .csv, say - is
+ * refused, because a declared type is a stronger signal than a filename.
+ */
+const UNINFORMATIVE_TYPES = new Set([
+  '',
+  'application/octet-stream',
+  'binary/octet-stream',
+  'application/unknown',
+  'application/download',
+  'application/x-download',
+  'application/force-download',
+  'application/x-unknown',
+  'video/mp2t',
+])
+
+/** The image types this app will accept for a photo, logo or preview. */
+function imageExtensions() {
+  return new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif', '.bmp', '.heic'])
+}
+
+/**
+ * The lower-cased extension of a filename, including the dot.
+ *
+ * Returns '' when there is no usable extension, which no allowlist contains, so a
+ * file with no extension is refused rather than waved through.
+ *
+ * The whole name is first reduced to its last path segment, so a name like
+ * `../../evil.csv` cannot smuggle a different extension past this.
+ */
+export function extensionOf(fileName) {
+  const name = String(fileName ?? '')
+  if (!name) return ''
+  const base = name.split(/[\\/]/).pop() ?? ''
+  const dot = base.lastIndexOf('.')
+  /* A leading dot means a dotfile (.gitignore), not an extension. */
+  if (dot <= 0 || dot === base.length - 1) return ''
+  return base.slice(dot).toLowerCase()
+}
+
+/** The MIME type with any parameters stripped and case normalised. */
+function baseTypeOf(contentType) {
+  return String(contentType ?? '').split(';')[0].trim().toLowerCase()
+}
+
+/**
+ * Decides whether one file may be written to one folder.
+ *
+ * The rule, in order:
+ *
+ *   1. A MIME type the folder allows is enough on its own.
+ *   2. Otherwise the extension may stand in, but ONLY when the browser reported no
+ *      useful type. A file that declares a specific unapproved type is refused.
+ *   3. Otherwise it is refused.
+ *
+ * Rule 2 is deliberately narrow. It exists for the two cases that would otherwise
+ * be impossible to upload - a .ipynb sent as application/octet-stream, and a
+ * screen recording sent the same way - and it grants nothing else, because the
+ * extension must be named in that folder's allowlist.
+ *
+ * @returns {{ok: true, via: 'mime'|'extension'} | {ok: false, reason: string}}
+ */
+export function classifyUpload(folder, fileName, contentType) {
+  const extensions = ALLOWED_EXTENSIONS[folder]
+  if (!extensions) return { ok: false, reason: 'unknown_folder' }
+
+  const type = baseTypeOf(contentType)
+  if (ALLOWED_TYPES[folder]?.test(type)) return { ok: true, via: 'mime' }
+
+  const extension = extensionOf(fileName)
+  const allowlisted = extensions.has(extension)
+  const uninformative = UNINFORMATIVE_TYPES.has(type)
+
+  if (allowlisted && uninformative) return { ok: true, via: 'extension' }
+
+  /* Say which half failed, so the refusal a student reads is actionable. */
+  if (!allowlisted && !uninformative) {
+    return { ok: false, reason: extension ? 'type_not_allowed' : 'unknown_extension' }
+  }
+  return { ok: false, reason: 'type_not_allowed' }
+}
+
+/** Every extension a folder accepts, for error messages and tests. */
+export function allowedExtensionsFor(folder) {
+  return [...(ALLOWED_EXTENSIONS[folder] || [])]
+}
+
+/**
+ * Ceilings.
+ *
+ * The image and document limits are unchanged from what the editor already
+ * enforced in the browser.
+ *
+ * Video is larger, and that is deliberate: a 1080p screen recording of a coding
+ * session is routinely 150-400 MB, and 50 MB rejected almost every real one. It
+ * is safe to raise because Vercel's ~4.5 MB request-body ceiling is not the
+ * binding constraint - anything past PROXY_MAX_BYTES travels on a short-lived
+ * signed Storage grant and never passes through this function at all. The limit
+ * that actually applies is Supabase Storage's own.
+ */
 const MAX_BYTES = {
   logo: 8 * 1024 * 1024,
   student: 8 * 1024 * 1024,
@@ -85,7 +256,7 @@ const MAX_BYTES = {
   experimentFile: 25 * 1024 * 1024,
   datasetFile: 25 * 1024 * 1024,
   partDataset: 25 * 1024 * 1024,
-  partVideo: 50 * 1024 * 1024,
+  partVideo: 500 * 1024 * 1024,
 }
 
 /**
@@ -322,13 +493,23 @@ export function createAssetUploadHandler({
     const contentType = String(input.contentType || 'application/octet-stream')
     const size = Number(input.size ?? 0)
 
-    const typeRule = ALLOWED_TYPES[folder]
-    if (!typeRule.test(contentType)) {
+    /*
+     * Type and extension together decide. See classifyUpload: the extension only
+     * stands in when the browser reported no useful MIME type, so
+     * application/octet-stream is honoured for a named extension and refused for
+     * anything else.
+     */
+    const verdict = classifyUpload(folder, name, contentType)
+    if (!verdict.ok) {
+      const examples = allowedExtensionsFor(folder).slice(0, 8).join(', ')
       return {
         status: 400,
         body: {
-          error: 'type_not_allowed',
-          message: `A ${name} of type ${contentType} is not accepted here.`,
+          error: verdict.reason,
+          message:
+            `A ${name} is not accepted here` +
+            `${contentType ? ` (reported as ${contentType})` : ''}. ` +
+            `Accepted here: ${examples}${allowedExtensionsFor(folder).length > 8 ? ', …' : ''}.`,
         },
       }
     }

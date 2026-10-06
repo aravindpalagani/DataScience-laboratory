@@ -25,7 +25,10 @@ import {
   FOLDER_PREFIX,
   MAX_BYTES,
   PROXY_MAX_BYTES,
+  allowedExtensionsFor,
+  classifyUpload,
   createAssetUploadHandler,
+  extensionOf,
   isManagedPath,
   looksPrivileged,
 } from '../server/assetUpload.js'
@@ -552,6 +555,275 @@ console.log('\n10. Every URL handed to the browser is a path Vercel routes')
     }
   }
   check('no folder hands out an unroutable URL', unroutable.length === 0, unroutable.join(' | '))
+}
+
+/* ===================================================================
+   11. experiment files: notebooks, source, documents, archives
+   =================================================================== */
+console.log('\n11. Experiment files')
+
+/**
+ * Asserts a file is accepted for a folder, and says why not if it is not.
+ *
+ * The fetch stub answers Storage's signed-upload call as well, so a file past the
+ * proxy ceiling returns a real grant instead of `sign_failed` - otherwise the size
+ * tests would be measuring the stub rather than the rule.
+ */
+async function accepts(folder, name, contentType, size = 4096) {
+  const fetchImpl = async (url) =>
+    String(url).includes('/upload/sign/')
+      ? new Response(
+          JSON.stringify({
+            url: 'https://project.supabase.co/storage/v1/upload/sign/lab-assets/x',
+            token: 'a-signed-token',
+          }),
+          { status: 200 },
+        )
+      : new Response('{}', { status: 200 })
+  const handler = createAssetUploadHandler({ fetchImpl })
+  return ask(handler, { folder, name, size, contentType })
+}
+
+{
+  const cases = [
+    ['notebook, its proper MIME', 'analysis.ipynb', 'application/x-ipynb+json'],
+    ['notebook, reported as octet-stream', 'analysis.ipynb', 'application/octet-stream'],
+    ['notebook, reported as plain JSON', 'analysis.ipynb', 'application/json'],
+    ['python source', 'solution.py', 'text/x-python'],
+    ['python source, reported as plain text', 'solution.py', 'text/plain'],
+    ['java source', 'Main.java', 'text/x-java-source'],
+    ['c source', 'sort.c', 'text/x-c'],
+    ['c++ source', 'sort.cpp', 'text/x-c++'],
+    ['typescript', 'index.ts', 'text/typescript'],
+    ['typescript, mislabelled as mpeg transport', 'index.ts', 'video/mp2t'],
+    ['html', 'page.html', 'text/html'],
+    ['css', 'style.css', 'text/css'],
+    ['sql', 'schema.sql', 'application/sql'],
+    ['markdown', 'README.md', 'text/markdown'],
+    ['json', 'data.json', 'application/json'],
+    ['yaml', 'config.yaml', 'application/yaml'],
+    ['xml', 'feed.xml', 'application/xml'],
+    ['csv', 'table.csv', 'text/csv'],
+    ['xlsx', 'sheet.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+    ['xls', 'legacy.xls', 'application/vnd.ms-excel'],
+    ['pdf', 'report.pdf', 'application/pdf'],
+    ['docx', 'report.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+    ['pptx', 'deck.pptx', 'application/vnd.openxmlformats-officedocument.presentationml.presentation'],
+    ['zip', 'submission.zip', 'application/zip'],
+    ['zip reported as octet-stream', 'submission.zip', 'application/octet-stream'],
+  ]
+
+  for (const [label, name, contentType] of cases) {
+    const r = await accepts('experimentFile', name, contentType)
+    check(`accepts ${label}`, r.status === 200, `${r.status} ${r.body?.error} ${r.body?.message?.slice(0, 90)}`)
+  }
+
+  /* Everything the brief named, checked against the extension list itself. */
+  const named = ['.ipynb', '.py', '.java', '.c', '.cpp', '.js', '.jsx', '.ts', '.tsx',
+    '.html', '.css', '.sql', '.txt', '.md', '.json', '.xml', '.yaml', '.yml',
+    '.csv', '.xlsx', '.xls', '.pdf', '.doc', '.docx', '.ppt', '.pptx', '.zip']
+  const have = allowedExtensionsFor('experimentFile')
+  const missing = named.filter((e) => !have.includes(e))
+  check('every extension the brief listed is in the allowlist', missing.length === 0,
+    `missing: ${missing.join(', ')}`)
+}
+
+/* ===================================================================
+   12. dataset files
+   =================================================================== */
+console.log('\n12. Dataset files')
+
+{
+  const cases = [
+    ['csv', 'students.csv', 'text/csv'],
+    ['csv reported as octet-stream', 'students.csv', 'application/octet-stream'],
+    ['tsv', 'students.tsv', 'text/tab-separated-values'],
+    ['xlsx', 'grades.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+    ['xls', 'grades.xls', 'application/vnd.ms-excel'],
+    ['json', 'records.json', 'application/json'],
+    ['ndjson', 'records.jsonl', 'application/x-ndjson'],
+    ['parquet', 'events.parquet', 'application/vnd.apache.parquet'],
+    ['parquet reported as octet-stream', 'events.parquet', 'application/octet-stream'],
+    ['avro', 'events.avro', 'application/avro'],
+    ['text', 'notes.txt', 'text/plain'],
+    ['xml', 'feed.xml', 'application/xml'],
+    ['zip', 'bundle.zip', 'application/zip'],
+  ]
+
+  for (const [label, name, contentType] of cases) {
+    for (const folder of ['datasetFile', 'partDataset']) {
+      const r = await accepts(folder, name, contentType)
+      check(`${folder}: accepts ${label}`, r.status === 200,
+        `${r.status} ${r.body?.error} ${r.body?.message?.slice(0, 90)}`)
+    }
+  }
+}
+
+/* ===================================================================
+   13. videos, including a realistic screen recording
+   =================================================================== */
+console.log('\n13. Videos')
+
+{
+  const cases = [
+    ['mp4', 'lesson.mp4', 'video/mp4'],
+    ['webm', 'lesson.webm', 'video/webm'],
+    ['mov', 'lesson.mov', 'video/quicktime'],
+    ['mkv', 'lesson.mkv', 'video/x-matroska'],
+    ['avi', 'lesson.avi', 'video/x-msvideo'],
+    ['m4v', 'lesson.m4v', 'video/x-m4v'],
+    ['mp4 reported as octet-stream', 'lesson.mp4', 'application/octet-stream'],
+    ['mov reported as octet-stream', 'lesson.mov', 'application/octet-stream'],
+    ['avi reported as octet-stream', 'lesson.avi', 'application/octet-stream'],
+    ['mkv with no reported type', 'lesson.mkv', ''],
+  ]
+
+  for (const [label, name, contentType] of cases) {
+    const r = await accepts('partVideo', name, contentType, 4096)
+    check(`accepts ${label}`, r.status === 200, `${r.status} ${r.body?.error}`)
+  }
+
+  /* A real screen recording is far past the proxy ceiling and must still work. */
+  const big = await accepts('partVideo', 'screen-recording.mp4', 'video/mp4', 320 * 1024 * 1024)
+  check('a 320 MB screen recording is accepted', big.status === 200, `${big.status} ${big.body?.error}`)
+  check('and takes the signed route, not the function body',
+    big.body?.mode === 'signed', big.body?.mode)
+  check('with a grant that is not the service key',
+    Boolean(big.body?.token) && !/service/i.test(String(big.body.token)), 'unexpected token shape')
+
+  check('the video ceiling is now 500 MB',
+    MAX_BYTES.partVideo === 500 * 1024 * 1024,
+    `${Math.round(MAX_BYTES.partVideo / 1048576)} MB`)
+
+  /* And the proxy ceiling must stay where Vercel allows it. */
+  check('the proxy ceiling is untouched at 4 MB',
+    PROXY_MAX_BYTES === 4 * 1024 * 1024, `${PROXY_MAX_BYTES}`)
+  check('so no large file is ever pushed through a serverless request body',
+    MAX_BYTES.partVideo > PROXY_MAX_BYTES, 'video limit below the proxy ceiling')
+}
+
+/* ===================================================================
+   14. security: what must still be refused
+   =================================================================== */
+console.log('\n14. Security')
+
+{
+  const refusals = [
+    ['an executable extension', 'partDataset', 'payload.exe', 'application/octet-stream'],
+    ['an executable MIME', 'partDataset', 'notes.csv', 'application/x-msdownload'],
+    ['an unknown extension', 'experimentFile', 'notes.qqq', 'application/octet-stream'],
+    ['a shell script', 'experimentFile', 'run.sh', 'application/x-sh'],
+    ['a binary blob', 'experimentFile', 'mystery.bin', 'application/octet-stream'],
+    ['octet-stream with no extension at all', 'experimentFile', 'README', 'application/octet-stream'],
+    ['a notebook wearing a Windows executable type', 'experimentFile', 'analysis.ipynb', 'application/x-msdownload'],
+    ['HTML where a dataset belongs', 'partDataset', 'table.csv', 'text/html'],
+    ['a spreadsheet masquerading as a video', 'partVideo', 'clip.csv', 'text/csv'],
+    ['an unsupported video type', 'partVideo', 'lesson.txt', 'text/plain'],
+    ['a Flash video', 'partVideo', 'lesson.swf', 'application/x-shockwave-flash'],
+  ]
+
+  for (const [label, folder, name, contentType] of refusals) {
+    const r = await accepts(folder, name, contentType)
+    check(`refuses ${label}`, r.status === 400, `${r.status} ${r.body?.error}`)
+  }
+
+  /*
+   * SVG in an image field is still accepted, and that is unchanged by this work: the
+   * image folders have always allowed image/* wholesale. Recorded here so the fact is
+   * visible rather than assumed - SVG is the one image format that can carry script,
+   * so it is worth a decision at some point. It is out of scope for file-type work on
+   * documents, datasets and video.
+   */
+  const svg = await accepts('student', 'avatar.svg', 'image/svg+xml')
+  check('SVG in an image field is still accepted, as it always was',
+    svg.status === 200, `${svg.status} ${svg.body?.error}`)
+
+  /* The single most important one: octet-stream is not a wildcard. */
+  const wild = await accepts('experimentFile', 'anything.exe', 'application/octet-stream')
+  check('application/octet-stream is NOT a wildcard',
+    wild.status === 400 && wild.body?.error !== undefined, JSON.stringify(wild.body))
+
+  /* Size and folder limits survive. */
+  const huge = await accepts('partVideo', 'lecture.mp4', 'video/mp4', MAX_BYTES.partVideo + 1)
+  check('refuses a file over the video ceiling', huge.status === 413, `${huge.status}`)
+
+  const hugeDoc = await accepts('experimentFile', 'report.pdf', 'application/pdf', MAX_BYTES.experimentFile + 1)
+  check('refuses a file over the document ceiling', hugeDoc.status === 413, `${hugeDoc.status}`)
+
+  const badFolder = await accepts('secrets', 'x.csv', 'text/csv')
+  check('refuses an unknown folder', badFolder.status === 400, `${badFolder.status}`)
+
+  const noSize = await accepts('experimentFile', 'a.csv', 'text/csv', 0)
+  check('refuses a zero-length file', noSize.status === 400, `${noSize.status}`)
+
+  /*
+   * A traversal attempt in the filename must not escape the folder.
+   *
+   * The key builder folds the separators into dashes, so `../../../../etc/passwd.csv`
+   * becomes one harmless segment. The property that matters is that the path still
+   * sits inside its folder and gained no segments - not that the text ".." is absent,
+   * which would only be true if the name were mangled beyond recognition.
+   */
+  const sneaky = await accepts('experimentFile', '../../../../etc/passwd.csv', 'text/csv')
+  const segments = String(sneaky.body?.path || '').split('/')
+  check('a traversal filename stays inside its folder',
+    sneaky.status === 200 && segments.length === 3 && segments[0] === 'experiments' && segments[1] === 'files',
+    sneaky.body?.path)
+  check('and gains no path segment to climb with',
+    segments.length === 3 && !String(sneaky.body?.path).startsWith('/'),
+    sneaky.body?.path)
+
+  /* And the folder allowlist is unchanged. */
+  check('the folder allowlist still has exactly seven entries',
+    Object.keys(FOLDER_PREFIX).length === 7, Object.keys(FOLDER_PREFIX).join(', '))
+  check('with no new folder added', !('experimentVideo' in FOLDER_PREFIX), 'a folder was added')
+}
+
+/* ===================================================================
+   15. the classifier itself, called directly
+   =================================================================== */
+console.log('\n15. The classifier, called directly')
+
+{
+  check('an allowed MIME is enough on its own',
+    classifyUpload('experimentFile', 'a.txt', 'text/plain').via === 'mime')
+
+  check('an allowlisted extension carries an uninformative type',
+    classifyUpload('experimentFile', 'a.ipynb', 'application/octet-stream').via === 'extension')
+
+  check('a declared, unapproved type beats an allowlisted extension',
+    classifyUpload('experimentFile', 'a.ipynb', 'application/x-msdownload').ok === false)
+
+  /*
+   * text/html is deliberately allowed for experimentFile, because .html is a type the
+   * brief asks for. So an .ipynb declaring it is accepted on its MIME - which is the
+   * OR rule working as designed, not a hole: both the MIME type and the extension are
+   * strings the browser chose, so requiring agreement would not stop anything while
+   * breaking every extension the allowlist does not name.
+   */
+  check('an allowed MIME stands alone even when the extension differs',
+    classifyUpload('experimentFile', 'a.ipynb', 'text/html').ok === true)
+
+  check('an extension from another folder is refused',
+    classifyUpload('partDataset', 'lesson.mp4', 'application/octet-stream').ok === false)
+
+  check('an extension is read from the last path segment only',
+    extensionOf('../../notes.CSV') === '.csv', extensionOf('../../notes.CSV'))
+
+  check('a dotfile has no extension', extensionOf('.gitignore') === '', extensionOf('.gitignore'))
+
+  check('a trailing dot is not an extension', extensionOf('report.') === '', extensionOf('report.'))
+
+  check('an empty name has no extension', extensionOf('') === '', extensionOf(''))
+
+  check('extensions are compared case-insensitively',
+    classifyUpload('experimentFile', 'SOLUTION.PY', 'application/octet-stream').ok === true)
+
+  check('a MIME with parameters still matches',
+    classifyUpload('experimentFile', 'a.txt', 'text/plain; charset=utf-8').ok === true)
+
+  check('MIME case does not matter',
+    classifyUpload('partVideo', 'a.mp4', 'VIDEO/MP4').ok === true)
 }
 
 console.log('\n==========================================================')

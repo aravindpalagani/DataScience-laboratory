@@ -32,9 +32,20 @@ import { prepareImageFile } from './imageResize.js'
 /** The server endpoint. Same origin, so no CORS and no credential to attach. */
 const UPLOAD_ENDPOINT = '/api/upload'
 
-/** Ceilings for uploads. Video is allowed more room than a document. */
+/**
+ * Ceilings for uploads. Video is allowed much more room than a document.
+ *
+ * These mirror server/assetUpload.js. The server is what actually enforces them,
+ * but the browser has to agree: a limit here that is lower than the server's would
+ * refuse a screen recording before the request was ever made.
+ *
+ * Video sits at 500 MB because a 1080p recording of a coding session is routinely
+ * 150-400 MB. That is not asking Vercel to accept a 500 MB body - anything past
+ * ~4 MB takes the signed-storage route and never passes through the function. The
+ * binding limit is Supabase Storage's own.
+ */
 const FILE_MAX_BYTES = 25 * 1024 * 1024
-const VIDEO_MAX_BYTES = 50 * 1024 * 1024
+const VIDEO_MAX_BYTES = 500 * 1024 * 1024
 
 /**
  * Which kind of asset each field uploads, for the per-field size ceiling.
