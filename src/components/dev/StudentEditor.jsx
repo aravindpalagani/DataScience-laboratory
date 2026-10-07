@@ -233,11 +233,20 @@ export default function StudentEditor({ onSaved }) {
           </div>
 
           {/*
-            Profile links. Both optional, so a record written before these fields
-            existed loads unchanged and simply shows neither icon. Only the stored
-            URL is trusted: LinkField renders an anchor, and an empty value renders
-            nothing at all, so there is no way to end up with a dead link.
+            Profile links. All four optional, so a record written before these
+            fields existed loads unchanged and simply shows fewer icons. Only the
+            stored URL is trusted: LinkField renders an anchor, and an empty value
+            renders nothing at all, so there is no way to end up with a dead link.
           */}
+          <TextField
+            label="GitHub URL"
+            value={draft.githubUrl ?? ''}
+            onChange={(v) => setField('githubUrl', v)}
+            placeholder="https://github.com/your-username"
+            hint="Optional. Shown as an icon on the ID card."
+            full
+            error={errors.githubUrl}
+          />
           <TextField
             label="LinkedIn URL"
             value={draft.linkedinUrl ?? ''}
@@ -248,27 +257,37 @@ export default function StudentEditor({ onSaved }) {
             error={errors.linkedinUrl}
           />
           <TextField
-            label="GitHub URL"
-            value={draft.githubUrl ?? ''}
-            onChange={(v) => setField('githubUrl', v)}
-            placeholder="https://github.com/your-username"
+            label="YouTube URL"
+            value={draft.youtubeUrl ?? ''}
+            onChange={(v) => setField('youtubeUrl', v)}
+            placeholder="https://www.youtube.com/@your-channel"
             hint="Optional. Shown as an icon on the ID card."
             full
-            error={errors.githubUrl}
+            error={errors.youtubeUrl}
+          />
+          <TextField
+            label="Instagram URL"
+            value={draft.instagramUrl ?? ''}
+            onChange={(v) => setField('instagramUrl', v)}
+            placeholder="https://www.instagram.com/your-handle"
+            hint="Optional. Shown as an icon on the ID card."
+            full
+            error={errors.instagramUrl}
           />
 
-          {/* The same rows the card will render, so the effect of a URL is visible
-              before it is saved. */}
-          {(draft.linkedinUrl || draft.githubUrl) && (
+          {/* The same rows the card will render, in the same order, so the effect of
+              a URL is visible before it is saved. */}
+          {(draft.githubUrl ||
+            draft.linkedinUrl ||
+            draft.youtubeUrl ||
+            draft.instagramUrl) && (
             <div className="dev-preview-row">
               <span className="dev-label">On the ID card</span>
               <span className="id-card__social">
-                {draft.linkedinUrl && (
-                  <LinkField label="LinkedIn" url={draft.linkedinUrl} kind="linkedin" />
-                )}
-                {draft.githubUrl && (
-                  <LinkField label="GitHub" url={draft.githubUrl} kind="github" />
-                )}
+                <LinkField label="GitHub" url={draft.githubUrl} kind="github" />
+                <LinkField label="LinkedIn" url={draft.linkedinUrl} kind="linkedin" />
+                <LinkField label="YouTube" url={draft.youtubeUrl} kind="youtube" />
+                <LinkField label="Instagram" url={draft.instagramUrl} kind="instagram" />
               </span>
             </div>
           )}

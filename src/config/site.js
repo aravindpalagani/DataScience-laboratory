@@ -59,6 +59,14 @@ export const STUDENT_FIELDS = [
 export const NAV_LINKS = [
   { to: '/', label: 'Home', end: true },
   { to: '/#experiments', label: 'Experiments' },
+  /*
+   * Modules is a first-class destination, not a section of Home.
+   *
+   * A real route rather than a hash, so it has its own page, its own URL, and a
+   * genuine "you are here" state from NavLink - exactly as Home does. Home does not
+   * also carry a modules section: one place, one click.
+   */
+  { to: '/modules', label: 'Modules' },
 ]
 
 export const FOOTER_LINKS = [

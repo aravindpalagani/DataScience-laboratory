@@ -163,8 +163,8 @@ console.log('\n2. The browser cannot choose a path')
   })
   check('an absolute path is refused', absolute.status === 400, JSON.stringify(absolute.body))
 
-  check('the allowlist is exactly the app\'s seven folders',
-    Object.keys(FOLDER_PREFIX).length === 7, Object.keys(FOLDER_PREFIX).join(','))
+  check('the allowlist is exactly the app\'s eight folders',
+    Object.keys(FOLDER_PREFIX).length === 8, Object.keys(FOLDER_PREFIX).join(','))
 
   for (const folder of Object.keys(FOLDER_PREFIX)) {
     check(`the ${folder} folder is a managed path`,
@@ -629,6 +629,101 @@ async function accepts(folder, name, contentType, size = 4096) {
     `missing: ${missing.join(', ')}`)
 }
 
+/* SQLite is one of this app's own datasets, so it has to be attachable. */
+console.log('\n11b. A SQLite database is a dataset, and browsers report it as octet-stream')
+{
+  for (const folder of ['datasetFile', 'partDataset']) {
+    const r = await accepts(folder, 'Students.db', 'application/octet-stream')
+    check(`${folder}: accepts Students.db`, r.status === 200, `${r.status} ${r.body?.error}`)
+  }
+  for (const ext of ['.sqlite', '.sqlite3']) {
+    const r = await accepts('datasetFile', `Students${ext}`, 'application/octet-stream')
+    check(`accepts ${ext}`, r.status === 200, `${r.status} ${r.body?.error}`)
+  }
+  /* And it must not become a hole: a database is still not an executable. */
+  const exe = await accepts('datasetFile', 'payload.db.exe', 'application/octet-stream')
+  check('but not a disguised executable', exe.status === 400, `${exe.status}`)
+  const video = await accepts('datasetFile', 'clip.mp4', 'application/octet-stream')
+  check('and not a video in a dataset folder', video.status === 400, `${video.status}`)
+}
+
+/* ===================================================================
+   11c. Module files
+   ------------------------------------------------------------------
+   A module carries teaching material, so its folder is named rather than
+   a wildcard - and the interesting property is what it REFUSES. The
+   rules below are what stop "educational formats" turning into "any file
+   a browser will upload".
+   =================================================================== */
+console.log('\n11c. Module files: the formats a module is made of, and nothing else')
+{
+  const cases = [
+    ['pdf', 'notes.pdf', 'application/pdf'],
+    ['pdf reported as octet-stream', 'handout.pdf', 'application/octet-stream'],
+    ['docx', 'assignment.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+    ['doc', 'assignment.doc', 'application/msword'],
+    ['xlsx', 'marks.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+    ['xlsm', 'marks.xlsm', 'application/vnd.ms-excel.sheet.macroEnabled.12'],
+    ['xls', 'marks.xls', 'application/vnd.ms-excel'],
+    ['pptx', 'lecture.pptx', 'application/vnd.openxmlformats-officedocument.presentationml.presentation'],
+    ['ppt', 'lecture.ppt', 'application/vnd.ms-powerpoint'],
+    ['csv', 'dataset.csv', 'text/csv'],
+    ['tsv', 'dataset.tsv', 'text/tab-separated-values'],
+    ['txt', 'readme.txt', 'text/plain'],
+    ['md', 'notes.md', 'text/markdown'],
+    ['zip', 'bundle.zip', 'application/zip'],
+    ['png', 'diagram.png', 'image/png'],
+    ['jpg', 'photo.jpg', 'image/jpeg'],
+  ]
+
+  for (const [label, name, contentType] of cases) {
+    const r = await accepts('moduleFile', name, contentType)
+    check(`moduleFile: accepts ${label}`, r.status === 200,
+      `${r.status} ${r.body?.error} ${r.body?.message?.slice(0, 90)}`)
+  }
+
+  /* Refusals. These are the half of the feature that matters. */
+  const refused = [
+    ['an executable', 'run.exe', 'application/octet-stream'],
+    ['a script', 'setup.bat', 'application/octet-stream'],
+    ['a binary with no known extension', 'blob.bin', 'application/octet-stream'],
+    ['an octet-stream file whose extension is not named', 'notes.docx.exe', 'application/octet-stream'],
+    ['a video', 'lecture.mp4', 'video/mp4'],
+    ['a SQLite database', 'Students.db', 'application/octet-stream'],
+    ['a spreadsheet macro', 'macro.xlsm', 'application/x-msdownload'],
+    ['a file with no extension at all', 'README', 'application/octet-stream'],
+  ]
+
+  for (const [label, name, contentType] of refused) {
+    const r = await accepts('moduleFile', name, contentType)
+    check(`moduleFile: refuses ${label}`, r.status === 400, `got ${r.status}`)
+  }
+
+  /*
+   * The folder must be a separate prefix, not a widening of an existing one.
+   * A module file landing under experiments/ would be a module reaching into the
+   * experiment area, which is exactly the kind of accidental overlap the fixed
+   * prefix map exists to prevent.
+   */
+  check('moduleFile writes under its own prefix',
+    FOLDER_PREFIX.moduleFile === 'modules', `${FOLDER_PREFIX.moduleFile}`)
+  check('moduleFile does not reuse another folder\'s prefix',
+    !['site', 'students', 'experiments', 'experiments/files',
+      'experiments/datasets', 'experiments/part-videos', 'experiments/part-datasets']
+      .includes(FOLDER_PREFIX.moduleFile))
+  check('a module path is a managed path', isManagedPath('modules/2026-01-01-ab-notes.pdf'))
+  check('a module path cannot escape its folder', !isManagedPath('modules/../students/x.pdf'))
+  check('moduleFile has its own size ceiling', Number.isFinite(MAX_BYTES.moduleFile) && MAX_BYTES.moduleFile > 0)
+
+  /* The accept list a module file input advertises must match what the server allows. */
+  const advertised = new Set(allowedExtensionsFor('moduleFile'))
+  const wanted = ['.pdf', '.doc', '.docx', '.xls', '.xlsx', '.xlsm', '.ppt', '.pptx',
+    '.csv', '.tsv', '.txt', '.zip', '.png', '.jpg']
+  const missing = wanted.filter((extension) => !advertised.has(extension))
+  check('every format the module input advertises is allowed', missing.length === 0,
+    `missing: ${missing.join(', ')}`)
+}
+
 /* ===================================================================
    12. dataset files
    =================================================================== */
@@ -774,10 +869,12 @@ console.log('\n14. Security')
     segments.length === 3 && !String(sneaky.body?.path).startsWith('/'),
     sneaky.body?.path)
 
-  /* And the folder allowlist is unchanged. */
-  check('the folder allowlist still has exactly seven entries',
-    Object.keys(FOLDER_PREFIX).length === 7, Object.keys(FOLDER_PREFIX).join(', '))
-  check('with no new folder added', !('experimentVideo' in FOLDER_PREFIX), 'a folder was added')
+  /* And the folder allowlist is unchanged apart from the one intended addition. */
+  check('the folder allowlist still has exactly eight entries',
+    Object.keys(FOLDER_PREFIX).length === 8, Object.keys(FOLDER_PREFIX).join(', '))
+  check('and the new one is moduleFile, not a second video folder',
+    FOLDER_PREFIX.moduleFile === 'modules' && !('experimentVideo' in FOLDER_PREFIX),
+    'unexpected folder set')
 }
 
 /* ===================================================================

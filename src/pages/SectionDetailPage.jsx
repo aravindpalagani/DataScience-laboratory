@@ -1,28 +1,39 @@
 import { Link, Navigate, useParams } from 'react-router-dom'
 import { getAdjacentSections, getSectionById } from '../data/experiments.js'
-import { useExperiment } from '../store/ContentContext.jsx'
+import useResolvedExperiment from '../hooks/useResolvedExperiment.js'
 import { sectionPath } from '../components/ContextBar.jsx'
 import CodeBlock from '../components/CodeBlock.jsx'
 import FileDownload from '../components/FileDownload.jsx'
 import Icon from '../components/Icon.jsx'
+import LinkField from '../components/LinkField.jsx'
 import OutputBlock from '../components/OutputBlock.jsx'
 import RichContent from '../components/RichContent.jsx'
 import PartVideo from '../components/PartVideo.jsx'
+import RoutePending from '../components/RoutePending.jsx'
 
 /**
  * Experiment section detail view.
  *
- * Left: the lesson video, which plays normally with the browser's own
- * transport. Right: the heading, the written explanation, the complete code
- * listing and the captured result.
+ * Left: the part's own execution video, which plays normally with the browser's
+ * transport. Right, and deliberately the wider of the two: the heading, the written
+ * explanation, the complete code listing and the captured result. The code is what
+ * a student comes here to read, so it gets the space.
  */
 export default function SectionDetailPage() {
   const { experimentId, sectionId } = useParams()
+  const { experiment, pending } = useResolvedExperiment(experimentId)
 
-  const experiment = useExperiment(experimentId)
+  /*
+   * Same reasoning as the overview route, and the same fix: a cold direct load
+   * paints from the local cache first, so a part must not be declared missing
+   * before the shared document has had a chance to arrive. See
+   * hooks/useResolvedExperiment.js.
+   */
+  if (pending) return <RoutePending label="Loading this part" />
+  if (!experiment) return <Navigate to="/not-found" replace />
+
   const section = getSectionById(experiment, sectionId)
-
-  if (!experiment || !section) return <Navigate to="/not-found" replace />
+  if (!section) return <Navigate to="/not-found" replace />
 
   const { previous, next } = getAdjacentSections(experiment, sectionId)
   const heading = `Part ${section.sectionLetter}. ${section.sectionTitle}`
@@ -74,6 +85,16 @@ export default function SectionDetailPage() {
                 Back to part list
               </Link>
             </nav>
+
+            {/*
+              This part's own repository, when it has one.
+
+              Rendered only when the URL is present: LinkField returns null for an
+              empty URL, so a part with no repository shows no icon and no gap -
+              rather than an anchor to nowhere, which is exactly the broken control
+              this is here to avoid.
+            */}
+            <LinkField label="GitHub" url={section.githubLink} kind="github" />
           </div>
         </div>
 

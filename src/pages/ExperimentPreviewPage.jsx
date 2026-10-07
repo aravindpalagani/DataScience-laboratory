@@ -1,8 +1,10 @@
 import { Navigate, useParams } from 'react-router-dom'
 import { useExperiment, useContent } from '../store/ContentContext.jsx'
+import useResolvedExperiment from '../hooks/useResolvedExperiment.js'
 import { overviewPath } from '../components/ContextBar.jsx'
 import HoverVideoPreview from '../components/HoverVideoPreview.jsx'
 import Icon from '../components/Icon.jsx'
+import RoutePending from '../components/RoutePending.jsx'
 import { Link } from 'react-router-dom'
 
 /**
@@ -14,8 +16,10 @@ import { Link } from 'react-router-dom'
  */
 export default function ExperimentPreviewPage() {
   const { experimentId } = useParams()
-  const experiment = useExperiment(experimentId)
+  const { experiment, pending } = useResolvedExperiment(experimentId)
 
+  /* Same cold-load guard as the other two experiment routes. */
+  if (pending) return <RoutePending label="Loading this experiment" />
   if (!experiment) return <Navigate to="/not-found" replace />
 
   const { overview } = experiment

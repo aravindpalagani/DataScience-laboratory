@@ -109,13 +109,89 @@ export function createSeedState() {
 /**
  * Fills in any field a stored document predates, so content saved by an earlier
  * build keeps working instead of resetting when new fields are introduced.
+ *
+ * `modules` is listed explicitly rather than inherited from the spread: a
+ * document written before modules existed has no `site.modules` key at all, and an
+ * absent key is not the same thing as an empty list. The spread alone would leave
+ * `undefined` there, and every consumer would then have to guard.
  */
 export function normaliseSite(site) {
   const seed = seedSite()
+  const source = site || {}
   return {
     ...seed,
-    ...(site || {}),
-    logo: { ...seed.logo, ...(site?.logo || {}) },
+    ...source,
+    logo: { ...seed.logo, ...(source.logo || {}) },
+    modules: normaliseModuleList(source.modules),
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * Modules
+ *
+ * A module is a named unit of teaching material - a name, a short
+ * overview, an order, and any number of uploaded resource files. It sits
+ * on `site.modules` rather than beside `experiments` for one reason:
+ * `normaliseStoredDocument` rebuilds a document from the keys it knows,
+ * so a top-level `modules` array would be dropped on the very next load.
+ * `site` is the one object whose unknown keys are spread through
+ * untouched, which makes it the only place a new collection can live
+ * without a schema change or a migration.
+ *
+ * A module is NOT a part of an experiment. Nothing here reads or writes
+ * `experiments`, so removing a module cannot touch an experiment, a part
+ * or a video.
+ * ------------------------------------------------------------------ */
+
+export function normaliseModule(value) {
+  if (!value || typeof value !== 'object') return null
+
+  const id = String(value.id || '').trim()
+  const name = String(value.name ?? '').trim()
+  /* A module with neither an id nor a name is not addressable; drop it. */
+  if (!id && !name) return null
+
+  return {
+    id: id || `module-${Math.random().toString(36).slice(2, 9)}`,
+    name,
+    description: value.description ?? '',
+    /*
+     * Order is the module's position in the list. It is stored as a number and
+     * normalised to a finite integer, so a half-typed or absent value sorts last
+     * instead of producing an unstable ordering.
+     */
+    order: Number.isFinite(Number(value.order)) ? Math.trunc(Number(value.order)) : 0,
+    /* Resource files. Same shape as every other uploaded file on the site. */
+    files: normaliseFileList(value.files),
+  }
+}
+
+export function normaliseModuleList(value) {
+  if (!Array.isArray(value)) return []
+  return value.map(normaliseModule).filter(Boolean)
+}
+
+/**
+ * The modules in the order they are meant to be read.
+ *
+ * Sorting is by `order` and then by name, so a module whose number was never set
+ * does not jump around between renders, and two modules given the same number keep
+ * a stable, readable order rather than an arbitrary one.
+ */
+export function selectModules(state) {
+  return [...normaliseModuleList(state?.site?.modules)].sort(
+    (a, b) => a.order - b.order || a.name.localeCompare(b.name),
+  )
+}
+
+/** A blank module, built but not written anywhere until it is saved. */
+export function createEmptyModule(existingCount) {
+  return {
+    id: `module-${Date.now().toString(36)}`,
+    name: '',
+    description: '',
+    order: existingCount + 1,
+    files: [],
   }
 }
 
@@ -256,6 +332,8 @@ export function normaliseStudent(student) {
      */
     linkedinUrl: student.linkedinUrl ?? '',
     githubUrl: student.githubUrl ?? '',
+    instagramUrl: student.instagramUrl ?? '',
+    youtubeUrl: student.youtubeUrl ?? '',
   }
 }
 
@@ -337,6 +415,14 @@ export function normaliseSection(section) {
     codeFileName: section.codeFileName ?? null,
     output: section.output ?? null,
     outputLabel: section.outputLabel || 'Result',
+    /*
+     * This part's own repository, which is different from the experiment's.
+     *
+     * An experiment may have one repository for the whole lab; a part often has
+     * its own. Empty by default, and the part page renders nothing at all for it
+     * rather than a broken icon - see the GitHub link in SectionDetailPage.
+     */
+    githubLink: section.githubLink ?? '',
   }
 }
 
@@ -549,6 +635,50 @@ export function moveExperiment(state, id, offset) {
   const [moved] = experiments.splice(index, 1)
   experiments.splice(target, 0, moved)
   return { ...state, experiments }
+}
+
+/* ------------------------------------------------------------------ *
+ * Module mutations
+ *
+ * Every one of these rewrites `site.modules` and nothing else. There is no code
+ * path from here to `experiments`, which is what makes "deleting a module cannot
+ * delete an experiment or a part" a property of the store rather than a promise
+ * about the UI.
+ * ------------------------------------------------------------------ */
+
+/** Inserts a module, or replaces one that already has this id. */
+export function upsertModule(state, module) {
+  const record = normaliseModule(module)
+  if (!record) return state
+
+  const modules = normaliseModuleList(state.site?.modules)
+  const exists = modules.some((m) => m.id === record.id)
+  const next = exists ? modules.map((m) => (m.id === record.id ? record : m)) : [...modules, record]
+
+  return { ...state, site: normaliseSite({ ...state.site, modules: next }) }
+}
+
+/**
+ * Removes one module.
+ *
+ * Nothing else is touched. Its uploaded files stay in the bucket until the editor
+ * removes them explicitly, so a mistaken delete is recoverable and an accidental
+ * one cannot cascade into a file no other module references.
+ */
+export function removeModule(state, id) {
+  const modules = normaliseModuleList(state.site?.modules).filter((m) => m.id !== id)
+  return { ...state, site: normaliseSite({ ...state.site, modules }) }
+}
+
+/**
+ * Renumbers modules 1..n in their current order, so "order" is always the position
+ * the reader sees. A module moved up by one slot therefore cannot end up with two
+ * modules claiming the same number.
+ */
+export function renumberModules(state) {
+  const ordered = selectModules(state)
+  const modules = ordered.map((module, index) => ({ ...module, order: index + 1 }))
+  return { ...state, site: normaliseSite({ ...state.site, modules }) }
 }
 
 /* ------------------------------------------------------------------ *

@@ -6,6 +6,7 @@ import { STORAGE_BUDGET, CONTENT_KEY } from '../../store/contentStore.js'
 import { useBodyScrollLock, useFocusTrap } from '../../hooks/useFocusTrap.js'
 import ConfirmDialog from './ConfirmDialog.jsx'
 import ExperimentEditor from './ExperimentEditor.jsx'
+import ModuleManager from './ModuleManager.jsx'
 import StudentEditor from './StudentEditor.jsx'
 import SiteSettingsEditor from './SiteSettingsEditor.jsx'
 import Icon from '../Icon.jsx'
@@ -17,6 +18,7 @@ const TITLES = {
   experiment: 'Edit experiment',
   student: 'Edit student',
   site: 'Site settings',
+  modules: 'Manage modules',
 }
 
 /**
@@ -158,6 +160,14 @@ export default function EditPanel({ open, onClose }) {
           )}
 
           {kind === 'student' && <StudentEditor onSaved={markSaved} />}
+
+          {/*
+            Modules are managed through their own panel, reached from "+ ADD
+            MODULE" beside the Modules section on the home page. It opens on the
+            list, exactly as the experiment manager does, and creating a module is
+            a separate step from inside it.
+          */}
+          {kind === 'modules' && <ModuleManager onSaved={markSaved} />}
 
           {kind === 'site' && (
             <>

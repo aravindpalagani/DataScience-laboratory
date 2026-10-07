@@ -903,6 +903,19 @@ export function formatExperimentNumber(n) {
 const PLACEHOLDER_CLIP = '/media/lesson-detail.mp4'
 
 /**
+ * The still frame shown on a card that has no poster of its own.
+ *
+ * A poster is NOT optional in practice: `<img src={undefined}>` renders a broken
+ * image, which is worse than no card image at all, and every card carries one. A
+ * record written through the editor can easily end up without one - the fields
+ * default to empty and nothing forces them to be filled - so the fallback lives
+ * here, in the same place and for the same reason as PLACEHOLDER_CLIP above.
+ *
+ * It is the artwork the project already ships, not a new asset.
+ */
+const PLACEHOLDER_POSTER = '/media/lesson-detail.jpg'
+
+/**
  * Builds the <source> list for one recording.
  *
  * H.264 MP4 is listed first because it is what Safari and hardware decoders
@@ -918,6 +931,7 @@ function videoSources(mp4Path) {
 }
 
 import { isValidYouTubeId } from '../lib/format.js'
+import { parseYouTubeId } from '../lib/youtube.js'
 import { normaliseFileList } from '../lib/files.js'
 
 /**
@@ -1011,6 +1025,13 @@ export function normaliseExperiment(experiment, index = 0) {
       codeFileName: section.codeFileName ?? null,
       output: section.output ?? null,
       outputLabel: section.outputLabel || 'Result',
+      /*
+       * This part's own repository, distinct from the experiment's. Empty when
+       * there is none, and derived here as well as in the store so the editor and
+       * the public page read the same value - the part page renders a GitHub link
+       * only when this is a real URL, so an absent one produces no icon at all.
+       */
+      githubLink: section.githubLink ?? '',
     }
   })
 
@@ -1020,6 +1041,24 @@ export function normaliseExperiment(experiment, index = 0) {
     displayNumber: formatExperimentNumber(experimentNumber),
     sectionCount: sections.length,
     previewSources: videoSources(experiment.previewVideo || PLACEHOLDER_CLIP),
+    /*
+     * The card's still frame, with the same fallback discipline as the clip above:
+     * an experiment with no poster of its own shows the bundled artwork, rather than
+     * an <img> with no source, which the browser draws as a broken image.
+     */
+    previewPoster: experiment.previewPoster || PLACEHOLDER_POSTER,
+    /*
+     * The YouTube id, derived from the stored link when the record does not carry
+     * one of its own.
+     *
+     * The two fields are the same video written twice, and a record written through
+     * the editor can easily have the link and not the id - the id is a convenience
+     * for the player, not the reference itself. Deriving it here means the reference
+     * works from the URL that is actually stored, rather than depending on a second
+     * field having been filled in alongside it. The stored link is never rewritten.
+     */
+    youtubeVideoId:
+      experiment.youtubeVideoId || parseYouTubeId(experiment.youtubeLink) || null,
     sections,
   // A flat haystack keeps the Home search to a single pass.
     searchIndex: [

@@ -147,8 +147,18 @@
   box-shadow: none;
 }
 
-/* ---- add: the prominent "+ ADD" affordance from the spec ---- */
-.btn--add {
+/*
+ * ---- add: the prominent "+ ADD" affordance from the spec ----
+ *
+ * Two class names, not one shared one. `.btn--add` names the experiment
+ * catalogue's add control specifically, and it stays unique in the document:
+ * the Modules area below has its own `.btn--add-module`, which composes the same
+ * appearance. Sharing the class would have made `.btn--add` ambiguous for anything
+ * that selects it - including the existing suites, which address the experiment
+ * button by that name.
+ */
+.btn--add,
+.btn--add-module {
   --btn-h: 3.125rem;
   padding-inline: var(--sp-6);
   font-size: var(--fs-base);
@@ -157,7 +167,8 @@
   text-transform: uppercase;
 }
 
-.btn--add .btn__plus {
+.btn--add .btn__plus,
+.btn--add-module .btn__plus {
   display: grid;
   place-items: center;
   width: 1.375rem;
@@ -167,7 +178,8 @@
   transition: transform var(--dur-3) var(--ease-spring), background-color var(--dur-2);
 }
 
-.btn--add:hover:not(:disabled) .btn__plus {
+.btn--add:hover:not(:disabled) .btn__plus,
+.btn--add-module:hover:not(:disabled) .btn__plus {
   transform: rotate(90deg);
   background: rgba(255, 255, 255, 0.34);
 }
@@ -1152,15 +1164,65 @@ mark {
   padding: 0 var(--sp-5) var(--sp-4);
 }
 
+/*
+ * Compact, icon-first buttons.
+ *
+ * With four networks on one row there is no width to spare, so each link is a
+ * fixed square holding only its mark. The network name stays available to assistive
+ * technology through the row's accessible name and the anchor's own text, which
+ * LinkField renders but this rule visually hides - so the control is still
+ * announced as "GitHub", not as an unlabelled button.
+ *
+ * Each button is also a real 2.25rem target, which is above the 44px guidance only
+ * where four of them fit; see the media query in media.css for the phone case.
+ */
 .id-card__social .link-field {
-  flex: 1 1 auto;
-  min-width: 0;
-  padding: var(--sp-2) var(--sp-3);
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
   border: 1px solid var(--line);
   border-radius: var(--r-md);
-  background: var(--surface-1);
+  background: var(--surface);
   text-decoration: none;
-  transition: border-color var(--dur-fast, 140ms) ease, background-color var(--dur-fast, 140ms) ease;
+  transition: border-color var(--dur-1) ease, background-color var(--dur-1) ease;
+}
+
+/*
+ * The label and the display URL are the accessible name, not decoration, so they
+ * stay in the accessibility tree and leave the layout. Clipped rather than
+ * `display: none`, which would remove them from it entirely.
+ */
+.id-card__social .link-field__text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.id-card__social .link-field__go {
+  display: none;
+}
+
+/*
+ * On a phone the card is wide enough for four icons with room to spare, so each one
+ * grows to a comfortable target. On a larger screen they stay compact, because
+ * there they are a secondary row and the card's own details are the point.
+ */
+@media (max-width: 640px) {
+  .id-card__social .link-field {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
 }
 
 .id-card__social .link-field:hover {
@@ -1183,6 +1245,13 @@ mark {
 /* LinkedIn and GitHub marks, matched to the existing platform treatments. */
 .link-field__icon--linkedin {
   color: #0a66c2;
+}
+
+/* Instagram's mark has no single brand colour, so it uses the platform's gradient
+   approximation at full strength - darker than the brand gradient so the glyph
+   still reads as one shape against the card. */
+.link-field__icon--instagram {
+  color: #c13584;
 }
 
 .id-card__foot {
@@ -1214,7 +1283,7 @@ mark {
 }
 
 /* ==================================================================
-   Experiment catalogue
+   Experiment catalogue heading
    ================================================================== */
 .experiments-head {
   display: flex;
@@ -1418,8 +1487,17 @@ mark {
 
 /* ==================================================================
    Empty / loading states
+   ------------------------------------------------------------------
+   `.empty` and `.modules__empty` are the same shape under two names.
+
+   They are not one class on purpose. `.empty` is the experiment catalogue's
+   "no results" state, and it stays unique in the document - so a selector for it
+   still resolves to exactly one element now that the Modules area below can also
+   be empty. The Modules state carries its own name and composes the identical
+   appearance, so the two read as the same kind of thing without colliding.
    ================================================================== */
-.empty {
+.empty,
+.modules__empty {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1431,7 +1509,8 @@ mark {
   border-radius: var(--r-lg);
 }
 
-.empty__icon {
+.empty__icon,
+.modules__empty .empty__icon {
   display: grid;
   place-items: center;
   width: 3.25rem;
@@ -1441,13 +1520,15 @@ mark {
   border-radius: 50%;
 }
 
-.empty__title {
+.empty__title,
+.modules__empty .empty__title {
   font-size: var(--fs-lg);
   font-weight: 700;
   color: var(--ink-900);
 }
 
-.empty__text {
+.empty__text,
+.modules__empty .empty__text {
   max-width: 46ch;
   font-size: var(--fs-sm);
   color: var(--ink-500);

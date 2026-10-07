@@ -620,7 +620,19 @@
 
 @media (min-width: 1000px) {
   .detail {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+    /*
+     * [ narrow video ] [ wide code ]
+
+     The student comes to this page to read the code, so the code column takes the
+     space and the player beside it takes only what a 16:9 video actually needs to
+     stay watchable. `clamp` caps it at both ends: never so narrow that the player
+     is unusable on a 1000px window, and never so wide on a 2560px monitor that the
+     editor stops being the dominant thing on screen.
+
+     The order of the two tracks matches the DOM order - video first, then content
+     - so no `order` is needed and the reading order stays honest.
+     */
+    grid-template-columns: minmax(0, clamp(240px, 25%, 400px)) minmax(0, 1fr);
     gap: var(--sp-8);
   }
 }
@@ -637,6 +649,36 @@
   display: flex;
   flex-direction: column;
   gap: var(--sp-3);
+}
+
+/*
+ * The code listing on a part page is the reason for the page, so it is set larger
+ * than the code block elsewhere on the site - one step up, matching the body text
+ * size, which is the smallest size that is comfortable to read code at.
+ *
+ * TWO properties have to move together, and the reason is easy to miss.
+ *
+ * `.code__src` spaces its rows with `line-height`, while `.code__no` fixes each
+ * line-number row with `height: 1.7em`. They are two different properties doing the
+ * same job, and the gutter only lines up with the source while they agree. Raising
+ * the font size without raising the line-number row height would leave the numbers
+ * drifting a fraction of a pixel further out of step on every line - which is why
+ * both are set here, from one shared value.
+ */
+.detail .code__src {
+  font-size: var(--fs-base);
+  line-height: 1.75;
+}
+
+.detail .code__no {
+  font-size: var(--fs-base);
+  line-height: 1.75;
+  height: 1.75em;
+}
+
+/* A taller listing, now that it is the dominant element on the page. */
+.detail .code__body {
+  max-height: 34rem;
 }
 
 .detail__body {
@@ -821,4 +863,223 @@
 .notfound__text {
   max-width: 48ch;
   color: var(--ink-500);
+}
+
+/* ================================================================== *
+   Modules
+   ------------------------------------------------------------------
+   A module card reuses the existing .card treatment exactly - same
+   padding, same border, same shadow - so it reads as part of the site
+   rather than as a section pasted onto it. Only the file rows below it
+   are new.
+   ================================================================== */
+.module-grid {
+  display: grid;
+  gap: var(--sp-5);
+  grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr));
+  align-items: start;
+  margin-top: var(--sp-6);
+}
+
+/*
+ * The module's own title as a link to its page.
+ *
+ * `color: inherit` and no underline by default, because the heading is already
+ * styled - the link must not change how the title looks, only make it clickable.
+ * The underline appears on hover and for keyboard focus, which is what tells a
+ * keyboard user the title is focusable at all.
+ */
+.module__title-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.module__title-link:hover {
+  color: var(--mbu-red-600);
+  text-decoration: underline;
+}
+
+.module__title-link:focus-visible {
+  outline: 2px solid var(--mbu-red-600);
+  outline-offset: 3px;
+  border-radius: var(--r-xs);
+}
+
+/*
+ * The row between the description and the file list: the count on the left, the
+ * module-level actions on the right.
+ *
+ * `flex-wrap` puts the actions on their own line on a narrow card rather than
+ * squeezing them against the count.
+ */
+.module__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2) var(--sp-3);
+}
+
+.module__toolbar-actions {
+  display: flex;
+  flex: none;
+  gap: var(--sp-2);
+}
+
+.module__count {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: var(--sp-2) 0 var(--sp-3);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-500);
+}
+
+/* No bullets: each row is a control pair, not a prose list. */
+.module__files {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/*
+ * One file.
+ *
+ * `flex-wrap` is the responsive behaviour: the name and its type take the room
+ * they need, and the VIEW / DOWNLOAD pair wraps below them on a narrow screen
+ * rather than overflowing. No fixed widths, no horizontal scroll.
+ */
+.module__file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2) var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+
+.module__file-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  /* Long filenames break rather than pushing the buttons off the row. */
+  flex: 1 1 12rem;
+}
+
+.module__file-name {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--ink-900);
+  overflow-wrap: anywhere;
+}
+
+.module__file-meta {
+  font-size: var(--fs-xs);
+  color: var(--ink-500);
+}
+
+.module__file-actions {
+  display: flex;
+  flex: none;
+  gap: var(--sp-2);
+}
+
+/* ================================================================== *
+   Module file viewer
+   ================================================================== */
+.viewer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+/* The "cannot preview" state: stated plainly, with the download beside it. */
+.viewer--none {
+  align-items: center;
+  padding: var(--sp-10) var(--sp-6);
+  text-align: center;
+  background: var(--surface-2);
+  border: 1px dashed var(--line);
+  border-radius: var(--r-lg);
+}
+
+.viewer__icon {
+  color: var(--ink-400);
+}
+
+.viewer__reason {
+  max-width: 52ch;
+  color: var(--ink-600);
+}
+
+.viewer__caption {
+  font-size: var(--fs-xs);
+  color: var(--ink-500);
+}
+
+/*
+ * The PDF frame.
+ *
+ * Sized in viewport units rather than pixels so a tall page of A4 has somewhere
+ * to go without making the viewer taller than the screen it is on, and
+ * `min-height` so a browser with no built-in PDF viewer still lays the fallback
+ * out rather than collapsing it to nothing.
+ */
+.viewer__pdf {
+  display: block;
+  width: 100%;
+  height: min(80vh, 60rem);
+  min-height: 28rem;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+}
+
+.viewer__image-link {
+  display: block;
+}
+
+.viewer__image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+}
+
+/*
+ * Text and code. Scrolls inside its own frame and wraps, so a long line cannot
+ * widen the page - the whole point of putting the cap in the reader.
+ */
+.viewer__text {
+  max-height: 70vh;
+  margin: 0;
+  padding: var(--sp-5);
+  overflow: auto;
+  background: var(--code-bg);
+  color: var(--code-fg);
+  border: 1px solid var(--code-line);
+  border-radius: var(--r-lg);
+  font-size: var(--fs-sm);
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.viewer__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-top: var(--sp-4);
 }

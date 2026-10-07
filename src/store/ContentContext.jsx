@@ -3,18 +3,24 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import {
   clearStoredState,
   createEmptyExperiment,
+  createEmptyModule,
   createEmptySection,
   createEmptyVideo,
   createSeedState,
   measureState,
   moveExperiment,
+  normaliseSite,
   removeExperiment,
+  removeModule,
   removeStudent,
+  renumberModules,
   selectActiveStudent,
   selectExperimentById,
   selectExperiments,
+  selectModules,
   updateSite,
   upsertExperiment,
+  upsertModule,
   upsertStudent,
 } from './contentStore.js'
 
@@ -239,6 +245,13 @@ export function ContentProvider({ children }) {
     [requestEdit],
   )
 
+  /*
+   * "+ ADD MODULE" opens the module management panel, on the same terms as
+   * "+ ADD" does for experiments: it opens a list of what exists, and creating
+   * something new is a separate explicit step from inside that list.
+   */
+  const requestModulesManager = useCallback(() => requestEdit({ kind: 'modules' }), [requestEdit])
+
   /* ---------------------------------------------- one-time migration */
   const runMigration = useCallback(async () => {
     const result = await migrateLocalToRemote()
@@ -253,10 +266,12 @@ export function ContentProvider({ children }) {
 
   /* ---- derived views, memoised so consumers only re-render on change ---- */
   const experiments = useMemo(() => selectExperiments(state), [state])
+  const modules = useMemo(() => selectModules(state), [state])
   const activeStudent = useMemo(() => selectActiveStudent(state), [state])
   const storage = useMemo(() => measureState(state), [state])
 
   const getExperimentById = useCallback((id) => selectExperimentById(state, id), [state])
+  const getModuleById = useCallback((id) => modules.find((m) => m.id === id) ?? null, [modules])
 
 
   /* ----------------------------- actions ----------------------------- */
@@ -351,8 +366,44 @@ export function ContentProvider({ children }) {
         clearStoredState()
         commit(createSeedState(), { successMessage: 'Original content restored.' })
       },
+
+      /*
+       * Modules.
+       *
+       * All three go through the same `commit`, so they are persisted by the same
+       * /api/content write as an experiment edit and report their outcome the same
+       * way. None of them can reach `experiments`: removeModule only rewrites
+       * site.modules.
+       */
+      beginModuleDraft: () => createEmptyModule(modules.length),
+      saveModule: (module) =>
+        commit((prev) => upsertModule(prev, module), { successMessage: 'Module saved.' }),
+      deleteModule: (id) =>
+        commit((prev) => removeModule(prev, id), { successMessage: 'Module deleted.' }),
+      /*
+       * Order is the position on screen, so moving a module renumbers the rest.
+       * That keeps two modules from claiming the same number after a move, and
+       * keeps the stored order matching what a reader sees.
+       */
+      moveModule: (id, offset) =>
+        commit((prev) => {
+          const current = selectModules(prev)
+          const index = current.findIndex((m) => m.id === id)
+          const target = index + offset
+          if (index === -1 || target < 0 || target >= current.length) return prev
+          const reordered = [...current]
+          const [moved] = reordered.splice(index, 1)
+          reordered.splice(target, 0, moved)
+          return renumberModules({
+            ...prev,
+            site: normaliseSite({
+              ...prev.site,
+              modules: reordered.map((module, position) => ({ ...module, order: position + 1 })),
+            }),
+          })
+        }),
     }),
-    [commit, state.experiments.length],
+    [commit, state.experiments.length, modules.length],
   )
 
   const value = useMemo(
@@ -363,10 +414,12 @@ export function ContentProvider({ children }) {
 
       /* data */
       experiments,
+      modules,
       students: state.students,
       activeStudent,
       activeStudentId: state.activeStudentId,
       getExperimentById,
+      getModuleById,
       searchExperiments: (query) => searchExperiments(experiments, query),
       storage,
 
@@ -378,10 +431,22 @@ export function ContentProvider({ children }) {
       requestEdit,
       clearEditRequest,
       requestExperimentsManager,
+      requestModulesManager,
 
       /* supabase */
       supabaseReady: isSupabaseConfigured,
       sync,
+      /*
+       * True while the shared document has not arrived yet.
+       *
+       * A cold direct load paints from the local cache first, and an empty cache
+       * falls back to the bundled seed - which does not contain the ids the live
+       * site uses. A route that checks "is this experiment in the list?" during
+       * that window therefore sees a confident "no" and redirects, even though the
+       * real experiment exists. Anything that decides whether content EXISTS has
+       * to wait for this to be false first. See useResolvedExperiment.
+       */
+      contentPending: !sync.ready,
       migrationPending,
       runMigration,
 
@@ -392,11 +457,13 @@ export function ContentProvider({ children }) {
     }),
     [
       experiments,
+      modules,
       state.site,
       state.students,
       state.activeStudentId,
       activeStudent,
       getExperimentById,
+      getModuleById,
       storage,
       editorOpen,
       closeEditor,
@@ -404,6 +471,7 @@ export function ContentProvider({ children }) {
       requestEdit,
       clearEditRequest,
       requestExperimentsManager,
+      requestModulesManager,
       sync,
       migrationPending,
       runMigration,

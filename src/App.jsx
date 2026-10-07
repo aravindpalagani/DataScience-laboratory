@@ -19,6 +19,9 @@ import HomePage from './pages/HomePage.jsx'
 const ExperimentPreviewPage = lazy(() => import('./pages/ExperimentPreviewPage.jsx'))
 const ExperimentOverviewPage = lazy(() => import('./pages/ExperimentOverviewPage.jsx'))
 const SectionDetailPage = lazy(() => import('./pages/SectionDetailPage.jsx'))
+const ModulePage = lazy(() => import('./pages/ModulePage.jsx'))
+const ModuleFilePage = lazy(() => import('./pages/ModuleFilePage.jsx'))
+const ModulesPage = lazy(() => import('./pages/ModulesPage.jsx'))
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage.jsx'))
 
 export default function App() {
@@ -76,6 +79,18 @@ function Shell() {
                   path="/experiments/:experimentId/sections/:sectionId"
                   element={<SectionDetailPage />}
                 />
+
+                {/*
+                  Modules: a first-class top-level destination, like Home.
+
+                  Declared before `/modules/:moduleId` deliberately - the list has to
+                  be the more specific match only for what actually has an id, so the
+                  bare `/modules` page and a single module are distinct routes rather
+                  than one swallowing the other. The catch-all must stay last.
+                */}
+                <Route path="/modules" element={<ModulesPage />} />
+                <Route path="/modules/:moduleId" element={<ModulePage />} />
+                <Route path="/modules/:moduleId/files/:filePath" element={<ModuleFilePage />} />
 
                 <Route path="*" element={<NotFoundPage />} />
               </Routes>

@@ -11,6 +11,7 @@ import { useUnsavedChangesWarning } from '../../store/toast.jsx'
 import AddedToast from '../AddedToast.jsx'
 import FileButton from '../FileButton.jsx'
 import DatasetFilesField from '../DatasetFilesField.jsx'
+import LinkField from '../LinkField.jsx'
 import PartVideo from '../PartVideo.jsx'
 import ConfirmDialog from './ConfirmDialog.jsx'
 import {
@@ -914,6 +915,36 @@ export default function ExperimentEditor({
                       patchSection(section.id, { datasetFiles })
                     }
                   />
+
+                  {/*
+                    This part's own repository or source link.
+
+                    Separate from the experiment-level GitHub link on purpose: a lab
+                    submission often has one repository for the whole experiment,
+                    but a single part may be worked from its own notebook folder
+                    or gist. Empty is a normal state - the part page then renders no
+                    GitHub icon at all rather than a broken one.
+                  */}
+                  <TextField
+                    id={`section-github-${index}`}
+                    label="GitHub Repository / Source Link"
+                    value={section.githubLink ?? ''}
+                    onChange={(v) => patchSection(section.id, { githubLink: v })}
+                    placeholder="https://github.com/you/repo"
+                    hint="Optional. Shown as a GitHub link on this part's page. Leave empty to hide it."
+                    error={errors[`section.${section.id}.githubLink`]}
+                  />
+
+                  {section.githubLink && (
+                    <div className="dev-preview-row">
+                      <span className="dev-label">On Part {letter}</span>
+                      <LinkField
+                        label="GitHub"
+                        url={section.githubLink}
+                        kind="github"
+                      />
+                    </div>
+                  )}
 
                   <CodeField
                     label="Code"

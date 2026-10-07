@@ -3,23 +3,40 @@ import FileButton from './FileButton.jsx'
 import Icon from './Icon.jsx'
 
 /**
- * A PART's dataset files, in the editor.
+ * A list of uploaded files on a record, in the editor.
  *
- * A part can hold any number of datasets - there is no cap, because a cap would
- * silently drop a file someone believed they had uploaded.
+ * A part's dataset files, or a module's resource files - the list around the upload
+ * control is the same because the job is the same: any number of files, each one
+ * with a download and a remove, and no cap.
  *
  * This does NOT introduce a second upload system. Adding a file goes through the
  * existing `FileButton`, which is the same control, the same Supabase bucket and
  * the same client used for the experiment-level Experiment File and Dataset File.
- * Only the list around it is new: each file gets a download and a remove, which
- * `FileButton` does not provide.
+ * Only the folder name and the `accept` list differ, and both are chosen here.
  *
  * Removing deletes the object from the bucket as well as dropping it from the
- * record, so a removed dataset is not left behind consuming storage. That is why
- * this component is editor-only: it is the one place a stored object can
+ * record, so a removed file is not left behind consuming storage. That is why this
+ * component is editor-only: it is the one place a stored object can
  * be destroyed, and it never renders on a public page.
  */
-export default function DatasetFilesField({ label, uploadLabel, files, onChange }) {
+export default function DatasetFilesField({
+  label,
+  uploadLabel,
+  files,
+  onChange,
+  /* Which bucket folder this list writes to. Same endpoint, same allowlist rules. */
+  folder = 'partDataset',
+  accept,
+  hint,
+  emptyHint,
+  /*
+   * What one entry is called in its remove control's accessible name - "Remove
+   * dataset students.csv" for a part's datasets, "Remove file notes.pdf" for a
+   * module's resource files. It is named rather than assumed so the control still
+   * says what it removes, which is what a screen reader reads out.
+   */
+  itemNoun = 'dataset',
+}) {
   const list = Array.isArray(files) ? files : []
 
   /** Appends a newly uploaded file. Any number is allowed. */
@@ -55,9 +72,7 @@ export default function DatasetFilesField({ label, uploadLabel, files, onChange 
       <span className="dev-label">{label}</span>
 
       {list.length === 0 ? (
-        <span className="dev-hint">
-          No dataset files on this part yet. Upload as many as the part needs.
-        </span>
+        <span className="dev-hint">{emptyHint || 'No files yet. Upload as many as needed.'}</span>
       ) : (
         <ul className="dev-filelist">
           {list.map((file, index) => (
@@ -79,7 +94,7 @@ export default function DatasetFilesField({ label, uploadLabel, files, onChange 
                 <button
                   type="button"
                   className="btn btn--ghost btn--icon"
-                  aria-label={`Remove dataset ${file.name}`}
+                  aria-label={`Remove ${itemNoun} ${file.name}`}
                   title={`Remove ${file.name}`}
                   onClick={() => remove(index)}
                 >
@@ -98,11 +113,12 @@ export default function DatasetFilesField({ label, uploadLabel, files, onChange 
         many a part can end up with and no multi-select to get wrong.
       */}
       <FileButton
-        label={uploadLabel || `Upload a dataset for ${label}`}
+        label={uploadLabel || `Upload a file for ${label}`}
         value={null}
         onChange={add}
-        folder="partDataset"
-        hint="Any file type. The original filename is kept. Add as many as needed."
+        folder={folder}
+        accept={accept}
+        hint={hint || 'Any accepted file type. The original filename is kept. Add as many as needed.'}
       />
     </div>
   )

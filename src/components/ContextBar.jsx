@@ -15,7 +15,7 @@ import { useContent } from '../store/ContentContext.jsx'
 export default function ContextBar() {
   const navigate = useNavigate()
   const location = useLocation()
-  const { getExperimentById } = useContent()
+  const { getExperimentById, getModuleById } = useContent()
 
   const homeIndex = window.history.state?.idx ?? 0
   const canGoBack = homeIndex > 0
@@ -23,8 +23,8 @@ export default function ContextBar() {
   // Crumbs are derived from the live catalogue, so a renamed or deleted
   // experiment cannot leave a stale trail behind.
   const { crumbs, fallbackTo } = useMemo(
-    () => buildCrumbs(location.pathname, getExperimentById),
-    [location.pathname, getExperimentById],
+    () => buildCrumbs(location.pathname, getExperimentById, getModuleById),
+    [location.pathname, getExperimentById, getModuleById],
   )
 
   const goBack = useCallback(() => {
@@ -69,11 +69,45 @@ export default function ContextBar() {
 }
 
 /** Derives the trail and the back-fallback from the current URL alone. */
-function buildCrumbs(pathname, getExperimentById) {
+function buildCrumbs(pathname, getExperimentById, getModuleById) {
   const segments = pathname.split('/').filter(Boolean)
 
   if (segments.length === 0) {
     return { crumbs: [{ label: 'Home' }], fallbackTo: '/' }
+  }
+
+  /*
+   * Modules get their own trail, derived the same way: Home, Modules, the module,
+   * and its files. A module that has not resolved yet - still loading, or not
+   * there - falls back to the Modules page rather than claiming the page is not
+   * found, because the context bar renders before the page has finished deciding.
+   *
+   * `/modules` is the list page itself, so it is the fallback for everything below
+   * it. Modules is a top-level destination, not a section of Home, so nothing here
+   * points back at a `/#modules` fragment any more.
+   */
+  if (segments[0] === 'modules') {
+    const module = getModuleById(segments[1])
+    const crumbs = [
+      { label: 'Home', to: '/' },
+      { label: 'Modules', to: '/modules' },
+    ]
+
+    if (!module) {
+      return { crumbs, fallbackTo: '/modules' }
+    }
+
+    crumbs.push({ label: module.name || 'Module', to: `/modules/${module.id}`, optional: true })
+
+    if (segments[2] === 'files' && segments[3]) {
+      /* The segment is the encoded stored path, so it is decoded before matching. */
+      const wanted = decodeURIComponent(segments[3])
+      const file = module.files.find((entry) => (entry.path || entry.url) === wanted)
+      crumbs.push({ label: file?.name || 'File' })
+      return { crumbs, fallbackTo: `/modules/${module.id}` }
+    }
+
+    return { crumbs, fallbackTo: '/modules' }
   }
 
   if (segments[0] !== 'experiments') {
@@ -131,3 +165,20 @@ function buildCrumbs(pathname, getExperimentById) {
 export const experimentPath = (id) => `/experiments/${id}/preview`
 export const overviewPath = (id) => `/experiments/${id}/overview`
 export const sectionPath = (id, sectionId) => `/experiments/${id}/sections/${sectionId}`
+
+/**
+ * Module routes.
+ *
+ * A module is addressed by its own id and never by a position or an index, so a
+ * module that is renamed or reordered keeps every link it already had.
+ */
+export const modulePath = (id) => `/modules/${id}`
+/**
+ * One file within a module.
+ *
+ * The file is addressed by its bucket path rather than by its position in the
+ * list, because the position changes when a file is added or removed and the
+ * position is not stable.
+ */
+export const moduleFilePath = (moduleId, filePath) =>
+  `/modules/${moduleId}/files/${encodeURIComponent(filePath || '')}`

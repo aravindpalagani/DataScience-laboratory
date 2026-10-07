@@ -97,9 +97,17 @@ console.log('\n1. The three prefixes, read from the server that enforces them')
       .every((p) => p.startsWith('experiments')),
     JSON.stringify([prefixes.experimentFile, prefixes.datasetFile, prefixes.partDataset]))
 
+  /*
+   * Eight folders now, all prefixes inside the ONE existing bucket.
+   *
+   * The count is asserted rather than derived so a genuinely new folder - a second
+   * bucket, or a full URL smuggled into the map - cannot be added quietly. What
+   * matters is that each value is a relative prefix, never anything containing a
+   * scheme or a host.
+   */
   check('and every folder the server allows is inside that one bucket',
-    Object.values(prefixes).length === 7 &&
-      Object.values(prefixes).every((p) => !p.includes('://')),
+    Object.values(prefixes).length === 8 &&
+      Object.values(prefixes).every((p) => typeof p === 'string' && p.length > 0 && !p.includes('://') && !p.startsWith('/')),
     JSON.stringify(Object.values(prefixes)))
 
   /* The prefixes differ, which is why the question is worth asking at all. */

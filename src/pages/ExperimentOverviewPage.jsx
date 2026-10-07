@@ -1,11 +1,12 @@
 import { Link, Navigate, useParams } from 'react-router-dom'
-import { useExperiment } from '../store/ContentContext.jsx'
+import useResolvedExperiment from '../hooks/useResolvedExperiment.js'
 import HoverVideoPreview from '../components/HoverVideoPreview.jsx'
 import Icon from '../components/Icon.jsx'
 import RichContent from '../components/RichContent.jsx'
+import RoutePending from '../components/RoutePending.jsx'
 import SectionList from '../components/SectionList.jsx'
 import SummaryPanel from '../components/SummaryPanel.jsx'
-import YouTubeEmbed from '../components/YouTubeEmbed.jsx'
+import YouTubeReference from '../components/YouTubeReference.jsx'
 import LinkField from '../components/LinkField.jsx'
 import { VideoList } from '../components/VideoList.jsx'
 import { isPlaceholderUrl } from '../lib/youtube.js'
@@ -19,8 +20,23 @@ import { isPlaceholderUrl } from '../lib/youtube.js'
  */
 export default function ExperimentOverviewPage() {
   const { experimentId } = useParams()
-  const experiment = useExperiment(experimentId)
+  const { experiment, pending } = useResolvedExperiment(experimentId)
 
+  /*
+   * A cold direct load of this URL used to end at /not-found.
+   *
+   * The first paint comes from the local cache, and an empty cache falls back to
+   * the bundled seed - whose ids are not the published site's ids. Deciding "this
+   * experiment does not exist" during that window was deciding it too early, and
+   * the redirect was permanent because the real record arrived after the page had
+   * already navigated away.
+   *
+   * So: wait for the shared document, and only then treat a missing record as the
+   * answer it actually is. An id that genuinely does not exist still lands on
+   * /not-found, and in-app navigation - where the document has long since arrived -
+   * behaves exactly as before.
+   */
+  if (pending) return <RoutePending label="Loading this experiment" />
   if (!experiment) return <Navigate to="/not-found" replace />
 
   const { overview } = experiment
@@ -153,7 +169,12 @@ export default function ExperimentOverviewPage() {
           Both sections hide themselves when no real link has been configured,
           so an experiment without them shows no empty or broken blocks.
           The original template URLs are still stored, but are recognised as
-          placeholders rather than rendered as working links. */}
+          placeholders rather than rendered as working links.
+
+          The YouTube reference is a LINK, not a player. An embed is about
+          sixteen-nines tall and pushed everything below it a full screen down,
+          for a supplementary tutorial that is not this page's content. Nothing
+          is fetched from YouTube until the visitor opens it. */}
       {(hasYouTube || hasGitHub) && (
         <section className="resource" style={{ marginTop: 'var(--sp-8)' }}>
           {hasYouTube && (
@@ -162,10 +183,10 @@ export default function ExperimentOverviewPage() {
                 <Icon name="youtube" size={15} />
                 YouTube Video
               </p>
-              <YouTubeEmbed
+              <YouTubeReference
                 videoId={experiment.youtubeVideoId}
+                url={experiment.youtubeLink}
                 title={`${experiment.displayNumber} - ${experiment.shortName}`}
-                fallbackLink={experiment.youtubeLink}
               />
             </>
           )}

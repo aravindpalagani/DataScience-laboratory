@@ -61,6 +61,7 @@ const FOLDER_PREFIX = {
   datasetFile: 'experiments/datasets',
   partVideo: 'experiments/part-videos',
   partDataset: 'experiments/part-datasets',
+  moduleFile: 'modules',
 }
 
 /**
@@ -99,6 +100,21 @@ const ALLOWED_TYPES = {
   /* Container formats cover .mp4 .m4v and .mov; the rest name their own. */
   partVideo:
     /^(video\/mp4|video\/webm|video\/quicktime|video\/x-matroska|video\/x-msvideo|video\/x-m4v|video\/x-ms-wmv|video\/x-ms-asf|video\/avi|video\/mpeg|video\/mpg|video\/3gpp|video\/x-flv)$/i,
+
+  /*
+   * Module resources: the teaching material a module is made of.
+   *
+   * A named set, not a wildcard. `application/octet-stream` is deliberately NOT
+   * in this list - it is never a MIME match anywhere in this file. Module files
+   * reach their extensions through rule 2 in classifyUpload below, which requires
+   * both a named extension AND a browser that reported no useful type, so an
+   * octet-stream payload still has to be something this table names.
+   *
+   * Office documents, PDF, CSV/TXT, ZIP and the common image formats are exactly
+   * what a lab module actually carries; nothing else is admitted.
+   */
+  moduleFile:
+    /^(application\/pdf|application\/msword|application\/vnd\.ms-excel|application\/vnd\.ms-powerpoint|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document|application\/vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet|application\/vnd\.ms-excel\.sheet\.macroEnabled\.12|application\/vnd\.openxmlformats-officedocument\.presentationml\.presentation|application\/vnd\.ms-powerpoint\.presentation\.macroEnabled\.12|text\/csv|application\/csv|text\/tab-separated-values|text\/plain|text\/markdown|text\/json|application\/json|text\/xml|application\/xml|application\/zip|application\/x-zip-compressed|application\/x-zip|multipart\/x-zip|application\/gzip|image\/png|image\/jpeg|image\/webp|image\/gif|image\/avif|image\/bmp)$/i,
 }
 
 
@@ -126,19 +142,46 @@ const ALLOWED_EXTENSIONS = {
     '.pdf', '.doc', '.docx', '.ppt', '.pptx', '.zip',
   ]),
 
+  /*
+   * SQLite files are a dataset format in their own right, not an odd one: this app
+   * has an experiment that opens Students.db with sqlite3 and reads it back through
+   * pandas. Browsers report a .db as application/octet-stream, so the extension is
+   * what identifies it - which is exactly the case the octet-stream fallback exists
+   * for. Without these three names, that experiment's dataset could not be attached
+   * at all.
+   */
   datasetFile: new Set([
     '.csv', '.tsv', '.xlsx', '.xls', '.xlsm', '.json', '.jsonl', '.ndjson',
     '.txt', '.xml', '.parquet', '.zip', '.gz', '.tgz',
     '.yaml', '.yml', '.md', '.pdf', '.avro', '.feather', '.arrow', '.orc',
+    '.db', '.sqlite', '.sqlite3',
   ]),
 
   partDataset: new Set([
     '.csv', '.tsv', '.xlsx', '.xls', '.xlsm', '.json', '.jsonl', '.ndjson',
     '.txt', '.xml', '.parquet', '.zip', '.gz', '.tgz',
     '.yaml', '.yml', '.md', '.pdf', '.avro', '.feather', '.arrow', '.orc',
+    '.db', '.sqlite', '.sqlite3',
   ]),
 
   partVideo: new Set(['.mp4', '.webm', '.mov', '.mkv', '.avi', '.m4v']),
+
+  /*
+   * The formats a module's learning material is actually delivered in.
+   *
+   * Named extension by extension rather than derived from DATA_MIME, because a
+   * module carries teaching material as well as data: the slide deck, the handout
+   * and the worksheet are not tabular formats and have no business in a dataset
+   * folder. Each name here also has to appear in ALLOWED_TYPES.moduleFile or in
+   * UNINFORMATIVE_TYPES before it can be accepted - see classifyUpload.
+   */
+  moduleFile: new Set([
+    '.pdf',
+    '.doc', '.docx', '.xls', '.xlsx', '.xlsm', '.ppt', '.pptx',
+    '.csv', '.tsv', '.txt', '.md', '.rtf',
+    '.zip',
+    '.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif', '.bmp',
+  ]),
 }
 
 /**
@@ -257,6 +300,12 @@ const MAX_BYTES = {
   datasetFile: 25 * 1024 * 1024,
   partDataset: 25 * 1024 * 1024,
   partVideo: 500 * 1024 * 1024,
+  /*
+   * Module material is a ceiling, not a target. A recorded lecture handed over as
+   * a file can be large, and the same signed-storage route as a part video carries
+   * anything past 4 MB, so this does not ask the function to proxy a big body.
+   */
+  moduleFile: 100 * 1024 * 1024,
 }
 
 /**

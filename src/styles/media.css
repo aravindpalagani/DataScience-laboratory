@@ -322,6 +322,64 @@
   color: var(--ink-500);
 }
 
+/* ---- the reference, as a link rather than a player ----
+   One row, no fixed height. It sits on the same surface, border and radius as the
+   rest of the product, and reuses .yt__icon unchanged from the notice above, so the
+   YouTube mark looks identical either way - only the box around it is gone. */
+.yt--link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3) var(--sp-4);
+  /* The player's 16:9 box is overridden for the same reason as the notice: a link
+     is a line of content, not a media frame, and must not reserve 56% of a
+     viewport's height. */
+  aspect-ratio: auto;
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--surface-2);
+  border-style: solid;
+}
+
+.yt--link .yt__icon {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  flex: none;
+  color: var(--mbu-red-600);
+  background: var(--mbu-red-050);
+  border: 1px solid var(--mbu-red-100);
+  border-radius: var(--r-sm);
+}
+
+.yt--link__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  /* Grows so the button is pushed to the far right on a wide screen, and wraps
+     below the text on a narrow one. */
+  flex: 1 1 10rem;
+}
+
+.yt--link__label {
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-400);
+}
+
+.yt--link__title {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--ink-900);
+  overflow-wrap: anywhere;
+}
+
+.yt--link__btn {
+  flex: none;
+}
+
 /* ==================================================================
    Code block - independently scrollable, with line numbers
    ================================================================== */

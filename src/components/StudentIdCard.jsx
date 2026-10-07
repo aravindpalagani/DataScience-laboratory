@@ -48,9 +48,21 @@ export default function StudentIdCard() {
     },
   ]
 
-  /* Present only when there is something to link to. */
-  const hasLinkedIn = Boolean(student?.linkedinUrl)
-  const hasGitHub = Boolean(student?.githubUrl)
+  /*
+   * The student's own profile links, as a horizontal row of icons.
+   *
+   * Each network is present only when that student actually has a URL for it. The
+   * rule lives in LinkField, which renders nothing for an empty URL, so there is
+   * no way to end up with an icon that opens a blank page - and the container
+   * below is gated on the same four booleans, so a student with no links gets no
+   * empty strip either.
+   */
+  const socialLinks = [
+    { label: 'GitHub', url: student?.githubUrl, kind: 'github' },
+    { label: 'LinkedIn', url: student?.linkedinUrl, kind: 'linkedin' },
+    { label: 'YouTube', url: student?.youtubeUrl, kind: 'youtube' },
+    { label: 'Instagram', url: student?.instagramUrl, kind: 'instagram' },
+  ].filter((link) => Boolean(link.url))
 
   return (
     <section className="id-card" aria-labelledby="id-card-title">
@@ -104,12 +116,13 @@ export default function StudentIdCard() {
         </dl>
       </div>
 
-      {/* ---- the student's own profile links, one icon each ---- */}
-      {(hasLinkedIn || hasGitHub) && (
-        <div className="id-card__social">
-          <LinkField label="LinkedIn" url={student.linkedinUrl} kind="linkedin" />
-          <LinkField label="GitHub" url={student.githubUrl} kind="github" />
-        </div>
+      {/* ---- the student's own profile links, one icon each, in a row ---- */}
+      {socialLinks.length > 0 && (
+        <nav className="id-card__social" aria-label="Student profile links">
+          {socialLinks.map((link) => (
+            <LinkField key={link.kind} label={link.label} url={link.url} kind={link.kind} />
+          ))}
+        </nav>
       )}
 
       <div className="id-card__strip" aria-hidden="true" />

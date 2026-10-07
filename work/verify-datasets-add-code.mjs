@@ -922,9 +922,22 @@ console.log('\n10 + 14. No redesign, responsive, accessibility')
 
     const gutter = await p2.locator('.code__no').first().boundingBox()
     const pre = await p2.locator('.code__src').boundingBox()
+    /*
+     * The line numbers and the source lines are two DIFFERENT mechanisms:
+     * `height: <n>em` on the gutter, and `line-height: <n>` on the source. They
+     * only line up while the two agree, so the assertion is that invariant - read
+     * from the page's own computed values - rather than a hard-coded pixel height.
+     * A part page sets its code larger than the rest of the site, so a magic number
+     * here would fail for that reason alone while saying nothing about alignment.
+     */
+    const lineBox = await p2.locator('.code__src').first().evaluate((node) => {
+      const style = getComputedStyle(node)
+      const size = parseFloat(style.fontSize)
+      return { size, lineHeight: style.lineHeight === 'normal' ? size * 1.5 : parseFloat(style.lineHeight) }
+    })
     check(`10 the gutter still lines up with the source on ${vp.label}`,
-      Boolean(gutter && pre) && Math.abs(gutter.height - 22.1) < 0.5,
-      gutter ? `gutter ${gutter.height.toFixed(2)}px` : 'no gutter')
+      Boolean(gutter && pre) && Math.abs(gutter.height - lineBox.lineHeight) < 0.5,
+      gutter ? `gutter ${gutter.height.toFixed(2)}px vs line box ${lineBox.lineHeight.toFixed(2)}px` : 'no gutter')
 
     await p2.screenshot({ path: join(SHOTS, `part-${vp.label}.png`) })
     await c.close()

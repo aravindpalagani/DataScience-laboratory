@@ -46,6 +46,12 @@ const UPLOAD_ENDPOINT = '/api/upload'
  */
 const FILE_MAX_BYTES = 25 * 1024 * 1024
 const VIDEO_MAX_BYTES = 500 * 1024 * 1024
+/**
+ * Module material sits between the two: a slide deck is a document, but a module
+ * may also carry a large handout or recording. Mirrors MAX_BYTES.moduleFile on
+ * the server, which is what actually enforces it.
+ */
+const MODULE_MAX_BYTES = 100 * 1024 * 1024
 
 /**
  * Which kind of asset each field uploads, for the per-field size ceiling.
@@ -63,6 +69,7 @@ const FOLDER = {
   datasetFile: 'datasetFile',
   partVideo: 'partVideo',
   partDataset: 'partDataset',
+  moduleFile: 'moduleFile',
 }
 
 /** A file size as a readable megabyte figure, for error messages. */
@@ -99,6 +106,7 @@ const MANAGED_PREFIXES = [
   'site/',
   'students/',
   'experiments/',
+  'modules/',
 ]
 
 function looksLikeManagedKey(key) {
@@ -131,7 +139,13 @@ async function sendFile(blob, { folder, name, contentType, maxBytes }) {
     return { ok: false, message: 'Supabase is not configured, so uploads are unavailable.' }
   }
 
-  const limit = maxBytes ?? (folder === FOLDER.partVideo ? VIDEO_MAX_BYTES : FILE_MAX_BYTES)
+  const limit =
+    maxBytes ??
+    (folder === FOLDER.partVideo
+      ? VIDEO_MAX_BYTES
+      : folder === FOLDER.moduleFile
+        ? MODULE_MAX_BYTES
+        : FILE_MAX_BYTES)
   if (blob.size > limit) {
     return {
       ok: false,

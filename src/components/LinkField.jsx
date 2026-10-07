@@ -5,6 +5,7 @@ const ICON_FOR = {
   youtube: { name: 'youtube', className: 'link-field__icon--youtube' },
   github: { name: 'github', className: 'link-field__icon--github' },
   linkedin: { name: 'linkedin', className: 'link-field__icon--linkedin' },
+  instagram: { name: 'instagram', className: 'link-field__icon--instagram' },
   link: { name: 'link', className: 'link-field__icon--link' },
 }
 

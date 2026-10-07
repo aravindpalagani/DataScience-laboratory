@@ -44,6 +44,19 @@ export function validateStudent(student) {
   if (isBlank(student.faculty)) errors.faculty = 'Faculty cannot be empty.'
   if (isBlank(student.profession)) errors.profession = 'Profession cannot be empty.'
 
+  /*
+   * The four optional profile links.
+   *
+   * Each is checked only when it has been filled in, because all four are optional
+   * and an empty one is a deliberate "this student has no account there". The card
+   * hides the icon for a blank URL, so a blank is a valid state, not a missing one.
+   */
+  for (const field of ['githubUrl', 'linkedinUrl', 'youtubeUrl', 'instagramUrl']) {
+    if (!isValidUrl(student[field])) {
+      errors[field] = 'Enter a valid URL, or leave this empty.'
+    }
+  }
+
   return errors
 }
 
@@ -69,6 +82,16 @@ export function validateExperiment(experiment) {
       errors[`section.${section.id}.title`] = 'Two sections cannot share the same title.'
     } else {
       seenTitles.add(clean(section.sectionTitle).toLowerCase())
+    }
+
+    /*
+     * A part's own repository link, which is separate from the experiment's. Only
+     * checked when filled in - an empty one simply means the part page shows no
+     * GitHub icon at all.
+     */
+    if (!isValidUrl(section.githubLink)) {
+      errors[`section.${section.id}.githubLink`] =
+        'Enter a valid URL, for example https://github.com/you/repo, or leave this empty.'
     }
   })
 
