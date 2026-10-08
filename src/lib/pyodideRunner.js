@@ -29,13 +29,29 @@
 const PYODIDE_CDN = 'https://cdn.jsdelivr.net/pyodide/v0.26.4/full/'
 
 /**
- * Ceiling on work once the runtime is up.
+ * Ceiling on EXECUTION, once the runtime is up.
  *
  * This deliberately does NOT cover the first load. Pyodide is roughly 10 MB, so
  * timing out during the download would report a healthy-but-slow runtime as a
  * failure. The timeout starts counting only after `ready`.
  */
 const RUN_TIMEOUT_MS = 15000
+
+/**
+ * Ceiling on fetching third-party packages.
+ *
+ * Separate from the execution timeout because the two are not the same risk. pandas and
+ * SciPy are multi-megabyte WebAssembly downloads, and the very first `import pandas` on a
+ * page routinely spends longer than the execution budget fetching them. A wheel installed
+ * from PyPI adds a second, slower network hop on top of that. Reusing the 15-second
+ * execution limit for any of it would stop the download, throw the worker away, and
+ * report an infinite loop for a program that has not run yet - so the deadline is
+ * widened, not the code changed.
+ *
+ * The runaway-program protection is untouched: once the packages are present, the
+ * visitor's own code is back on the short timer.
+ */
+const PACKAGE_TIMEOUT_MS = 300000
 
 let worker = null
 let runtimeReady = null
@@ -87,6 +103,22 @@ function ensureRuntime() {
 
       if (!entry) return
 
+      /*
+       * A package download has started. This is NOT the result, so the promise is left
+       * open - but the execution timer is swapped for the longer package one, and the
+       * page is told what is happening so the Output block can say so.
+       */
+      if (message.type === 'loading') {
+        entry.widen?.(PACKAGE_TIMEOUT_MS)
+        entry.onStatus?.(loadingNotice(message.packages ?? []))
+        return
+      }
+
+      if (message.type === 'progress') {
+        entry.onStatus?.(String(message.text ?? ''))
+        return
+      }
+
       if (message.type === 'result') {
         pending.delete(message.id)
         entry.resolve({ ok: true, output: message.output ?? '', error: null })
@@ -95,7 +127,16 @@ function ensureRuntime() {
         entry.resolve({ ok: false, output: message.output ?? '', error: message.error || null })
       } else if (message.type === 'compile-result') {
         pending.delete(message.id)
-        entry.resolve({ ok: message.ok === true, error: message.error ?? null })
+        entry.resolve({
+          ok: message.ok === true,
+          error: message.error ?? null,
+          /*
+           * Present only when the source held Jupyter commands, which are not Python and
+           * are therefore not part of what was parsed. Passed through so the verdict can
+           * say what it left out instead of implying the whole file was checked.
+           */
+          note: message.note ?? '',
+        })
       }
     })
 
@@ -131,12 +172,35 @@ async function ready() {
 }
 
 /**
+ * What the Output block says while a package is being fetched.
+ *
+ * The wording does not claim a single source: most packages come from the CDN that
+ * serves the runtime, and a few come from PyPI. Saying "downloading" covers both without
+ * asserting a route that may be the wrong one.
+ */
+function loadingNotice(packages) {
+  const list = packages.join(', ')
+  const one = packages.length === 1
+  return (
+    `Downloading ${list}…\n\n` +
+    'Data-science libraries are separate downloads the first time an experiment uses ' +
+    `them. ${one ? 'It is' : 'They are'} cached in this tab, so the next run starts ` +
+    'immediately.'
+  )
+}
+
+/**
  * Runs Python and returns its real stdout/stderr.
  *
  * Resolves - never rejects - with { ok, output, error } so a visitor's runtime
  * error is shown in the output block instead of breaking the page.
+ *
+ * `onStatus` is optional. It is called with a progress line while third-party
+ * packages are being fetched, so the existing Output block can report the wait
+ * instead of appearing to hang. It is only ever a report: nothing here decides
+ * the program's outcome.
  */
-export async function runPython(code) {
+export async function runPython(code, onStatus) {
   const failure = await ready()
   if (!failure || failure.ok === false) {
     return { ok: false, output: '', error: failure?.error ?? 'The Python runtime is unavailable.' }
@@ -145,7 +209,11 @@ export async function runPython(code) {
   const id = ++sequence
 
   return new Promise((resolve) => {
-    const timer = setTimeout(() => {
+    /*
+     * One deadline function, used for both phases. `widen` swaps the budget without
+     * losing the fact that a timeout still terminates the runaway worker.
+     */
+    const expire = () => {
       pending.delete(id)
       // Stop the runaway program rather than letting it spin forever.
       disposeRunner()
@@ -154,13 +222,20 @@ export async function runPython(code) {
         output: '',
         error: `Execution stopped after ${RUN_TIMEOUT_MS / 1000} seconds. Check for an infinite loop.`,
       })
-    }, RUN_TIMEOUT_MS)
+    }
+
+    let timer = setTimeout(expire, RUN_TIMEOUT_MS)
 
     pending.set(id, {
       resolve: (value) => {
         clearTimeout(timer)
         resolve(value)
       },
+      widen: (ms) => {
+        clearTimeout(timer)
+        timer = setTimeout(expire, ms)
+      },
+      onStatus,
     })
 
     worker.postMessage({ type: 'run', id, code })
@@ -174,7 +249,7 @@ export async function runPython(code) {
  * passes and a syntax error reports its real line. A failure is never reported
  * as success.
  *
- * @returns {Promise<{ok: boolean, error: string|null}>}
+ * @returns {Promise<{ok: boolean, error: string|null, note?: string}>}
  */
 export async function compilePython(code) {
   const failure = await ready()

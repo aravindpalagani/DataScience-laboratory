@@ -192,7 +192,12 @@ export default function CodeBlock({
     setCompileText('')
     setOutput('Running…')
 
-    const result = await runPython(text)
+    /*
+     * The status callback only fills this same Output block, so a first run that has to
+     * download pandas or SciPy reports the wait instead of appearing to hang. It adds
+     * no new control and no new styling; the result still replaces it when it arrives.
+     */
+    const result = await runPython(text, setOutput)
 
     if (result.ok) {
       setOutput(result.output === '' ? '(The program produced no output.)' : result.output)
@@ -225,7 +230,17 @@ export default function CodeBlock({
 
     if (checked.ok) {
       setCompileState('ok')
-      setCompileText('Compilation Successful. No test cases failed.')
+      /*
+       * `note` is present only when the source contained Jupyter commands, which Compile
+       * skips because they are not Python. It is shown above the verdict so a successful
+       * check never implies that every line of the file was checked. No styling is added:
+       * this is the same text block, with one more paragraph in it.
+       */
+      setCompileText(
+        checked.note
+          ? `${checked.note}\nCompilation Successful. No test cases failed.`
+          : 'Compilation Successful. No test cases failed.',
+      )
     } else {
       setCompileState('error')
       setCompileText(`Compilation Failed\n\n${checked.error ?? 'The code could not be parsed.'}`)
