@@ -171,10 +171,15 @@ export default function ExperimentOverviewPage() {
           The original template URLs are still stored, but are recognised as
           placeholders rather than rendered as working links.
 
-          The YouTube reference is a LINK, not a player. An embed is about
-          sixteen-nines tall and pushed everything below it a full screen down,
-          for a supplementary tutorial that is not this page's content. Nothing
-          is fetched from YouTube until the visitor opens it. */}
+          ONE YouTube reference, not two. The compact link above IS the reference,
+          so the old "YouTube Link" row that used to sit under it is gone: the same
+          URL is now offered twice on the page, once as a labelled button and once
+          as a bare link row, which reads as a mistake rather than as two
+          resources. The stored URL is untouched - it is rendered above, verbatim,
+          by a component that cannot rewrite it.
+
+          The Resources row below remains for GitHub, which has no button of its
+          own. */}
       {(hasYouTube || hasGitHub) && (
         <section className="resource" style={{ marginTop: 'var(--sp-8)' }}>
           {hasYouTube && (
@@ -191,19 +196,19 @@ export default function ExperimentOverviewPage() {
             </>
           )}
 
-          {(hasYouTube || hasGitHub) && (
-            <p className="resource__label" style={hasYouTube ? { marginTop: 'var(--sp-4)' } : undefined}>
+          {/* Only rendered when there is something left to list in it. */}
+          {hasGitHub && (
+            <p className="resource__label" style={{ marginTop: 'var(--sp-4)' }}>
               <Icon name="link" size={15} />
               Resources
             </p>
           )}
 
-          <div className="link-stack">
-            {hasYouTube && (
-              <LinkField label="YouTube Link" url={experiment.youtubeLink} kind="youtube" />
-            )}
-            {hasGitHub && <LinkField label="GitHub Link" url={experiment.githubLink} kind="github" />}
-          </div>
+          {hasGitHub && (
+            <div className="link-stack">
+              <LinkField label="GitHub Link" url={experiment.githubLink} kind="github" />
+            </div>
+          )}
         </section>
       )}
 

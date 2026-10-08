@@ -118,7 +118,13 @@ async function openPart(experimentIndex, partHref) {
   const ol = page.locator('a[href$="/overview"]').first()
   if (await ol.count()) { await ol.click(); await page.waitForTimeout(700) }
   await page.locator(`a[href="${partHref}"]`).first().click({ force: true, timeout: 15000 })
-  await page.waitForTimeout(900)
+  /*
+   * Wait for the part page's own heading rather than a fixed pause. The part route
+   * renders its content after the fetch resolves, so reading immediately can catch the
+   * previous route still on screen.
+   */
+  await page.locator('h1').first().waitFor({ timeout: 25000 }).catch(() => {})
+  await page.waitForTimeout(600)
 }
 
 /* Part hrefs per experiment, read once from each overview page. */
@@ -130,8 +136,26 @@ for (let ei = 0; ei < exps.length; ei++) {
   await page.waitForTimeout(700)
   const ol = page.locator('a[href$="/overview"]').first()
   if (await ol.count()) { await ol.click(); await page.waitForTimeout(800) }
-  const hrefs = await page.locator('a[href*="/sections/"]').evaluateAll(
-    (els) => [...new Set(els.map((x) => x.getAttribute('href')))])
+
+  /*
+   * The overview resolves its content asynchronously, so a fixed sleep is a race:
+   * the click can still be committing when the links are read, and evaluating then
+   * dies with "execution context was destroyed". Waiting for the links themselves is
+   * both faster and deterministic. The evaluate is still retried once, because the
+   * route can re-render between the wait resolving and the read.
+   */
+  const secLinks = page.locator('a[href*="/sections/"]')
+  await secLinks.first().waitFor({ timeout: 25000 }).catch(() => {})
+  let hrefs = []
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      hrefs = await secLinks.evaluateAll((els) => [...new Set(els.map((x) => x.getAttribute('href')))])
+      break
+    } catch (e) {
+      if (attempt === 2) throw e
+      await page.waitForTimeout(500)
+    }
+  }
   hrefsByExp.push(hrefs)
   console.log(`    ${exps[ei].id}: ${hrefs.length} distinct parts`)
 }
