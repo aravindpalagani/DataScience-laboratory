@@ -28,6 +28,7 @@ import {
   normaliseStoredDocument,
   readLocalDocument,
   saveLocalCache,
+  withLocalCatalogue,
 } from './contentStore.js'
 
 import {
@@ -86,10 +87,18 @@ export async function fetchRemoteState() {
   const normalised = normaliseStoredDocument(data.data)
   if (!normalised) return null
 
+  /*
+   * Keep the live Experiments 1-6, and in local development append the bundled
+   * Experiments 7-10 that the shared row does not contain yet. The merge is
+   * what stops the live six-record document from replacing the local catalogue
+   * wholesale on every page load.
+   */
+  const merged = withLocalCatalogue(normalised)
+
   // Refresh the cache so the next paint is instant and offline-safe.
-  saveLocalCache(normalised)
+  saveLocalCache(merged)
   markSynced()
-  return normalised
+  return merged
 }
 
 /** The same-origin endpoint that performs the canonical write. */

@@ -1,5 +1,6 @@
 import { Link, Navigate, useParams } from 'react-router-dom'
 import useResolvedExperiment from '../hooks/useResolvedExperiment.js'
+import FileDownload from '../components/FileDownload.jsx'
 import HoverVideoPreview from '../components/HoverVideoPreview.jsx'
 import Icon from '../components/Icon.jsx'
 import RichContent from '../components/RichContent.jsx'
@@ -49,6 +50,26 @@ export default function ExperimentOverviewPage() {
   const hasYouTube = !isPlaceholderUrl(experiment.youtubeLink)
   const hasGitHub = !isPlaceholderUrl(experiment.githubLink)
 
+  /*
+   * Experiments 1-6 predate these fields. Everything added below is
+   * conditional, so their overview pages render exactly as before. Experiment
+   * 7 onward supplies aim, theory, prerequisites, procedure, references and
+   * downloadable files.
+   */
+  const theory = Array.isArray(overview.theory)
+    ? overview.theory
+    : overview.theory
+      ? [overview.theory]
+      : []
+  const references = Array.isArray(experiment.references)
+    ? experiment.references.filter((reference) => reference?.url)
+    : []
+  const hasDownloads = Boolean(
+    experiment.experimentFile?.url || experiment.datasetFile?.url,
+  )
+  const hasResources = hasYouTube || hasGitHub || hasDownloads || references.length > 0
+
+
   return (
     <>
       <div className="page-head">
@@ -79,6 +100,21 @@ export default function ExperimentOverviewPage() {
         <SectionList experiment={experiment} />
       </div>
 
+      {experiment.videoDisclosure && (
+        <div style={{ marginTop: 'var(--sp-5)' }}>
+          <RichContent
+            blocks={[
+              {
+                type: 'note',
+                tone: 'info',
+                title: 'About these videos',
+                text: experiment.videoDisclosure,
+              },
+            ]}
+          />
+        </div>
+      )}
+
       {/* ------------------------------------------------- introduction */}
       <section className="card card--pad" style={{ marginTop: 'var(--sp-8)' }}>
         <div className="card__head">
@@ -90,6 +126,35 @@ export default function ExperimentOverviewPage() {
         </div>
         <p className="rich__p">{overview.lead}</p>
       </section>
+
+      {/* ------------------------------------------------------------- aim */}
+      {overview.aim && (
+        <section className="card card--pad" style={{ marginTop: 'var(--sp-5)' }}>
+          <div className="card__head">
+            <h2 className="card__title">Aim</h2>
+            <Icon name="flask" size={18} />
+          </div>
+          <p className="rich__p">{overview.aim}</p>
+        </section>
+      )}
+
+      {/* ----------------------------------------------------------- theory */}
+      {theory.length > 0 && (
+        <section className="card card--pad" style={{ marginTop: 'var(--sp-5)' }}>
+          <div className="card__head">
+            <h2 className="card__title">Theory</h2>
+            <span className="badge">
+              <Icon name="book" size={12} />
+              Background
+            </span>
+          </div>
+          {theory.map((paragraph, index) => (
+            <p className="rich__p" key={index}>
+              {paragraph}
+            </p>
+          ))}
+        </section>
+      )}
 
       {/* ------------------------------------------------- dataset */}
       <section className="card card--pad" style={{ marginTop: 'var(--sp-5)' }}>
@@ -108,6 +173,13 @@ export default function ExperimentOverviewPage() {
               {overview.dataset.name}
             </span>
             <p className="dataset__desc">{overview.dataset.description}</p>
+            {overview.dataset.source?.url && (
+              <LinkField
+                label={overview.dataset.source.label || 'Dataset source'}
+                url={overview.dataset.source.url}
+                kind="link"
+              />
+            )}
           </div>
 
           <div className="dataset__grid">
@@ -165,6 +237,93 @@ export default function ExperimentOverviewPage() {
         </section>
       </div>
 
+      {/* --------------------------------------- prerequisites & procedure */}
+      {(overview.prerequisites?.length > 0 || overview.procedure?.length > 0) && (
+        <div
+          style={{
+            display: 'grid',
+            gap: 'var(--sp-5)',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(17rem, 1fr))',
+            marginTop: 'var(--sp-5)',
+          }}
+        >
+          {overview.prerequisites?.length > 0 && (
+            <section className="card card--pad">
+              <div className="card__head">
+                <h2 className="card__title">Prerequisites</h2>
+                <Icon name="checkCircle" size={18} />
+              </div>
+              <ul className="rich__list">
+                {overview.prerequisites.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {overview.procedure?.length > 0 && (
+            <section className="card card--pad">
+              <div className="card__head">
+                <h2 className="card__title">Procedure</h2>
+                <Icon name="listOrdered" size={18} />
+              </div>
+              <ol className="rich__steps">
+                {overview.procedure.map((item) => (
+                  <li key={item}>
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
+        </div>
+      )}
+
+      {/* --------------------------------------- optional local setup
+          Detailed installation steps live here once per experiment, collapsed
+          by default. They are not repeated in each part's write-up, where they
+          would compete with the explanation of the actual exercise. */}
+      {overview.localSetup && (
+        <section className="card card--pad setup" style={{ marginTop: 'var(--sp-5)' }}>
+          <details className="setup__details">
+            <summary className="setup__summary">
+              <span className="setup__summary-main">
+                <span className="setup__icon" aria-hidden="true">
+                  <Icon name="terminal" size={18} />
+                </span>
+                <span>
+                  <span className="setup__title">Local Setup Instructions</span>
+                  <span className="setup__sub">
+                    Optional &middot; for running this experiment outside the browser playground
+                  </span>
+                </span>
+              </span>
+              <span className="setup__chevron" aria-hidden="true">
+                <Icon name="chevronDown" size={18} />
+              </span>
+            </summary>
+
+            <div className="setup__body">
+              {overview.localSetup.intro && (
+                <p className="setup__intro">{overview.localSetup.intro}</p>
+              )}
+              <ol className="setup__steps">
+                {overview.localSetup.steps.map((step, index) => (
+                  <li key={index}>
+                    <span>{step.text}</span>
+                    {step.code && (
+                      <pre className="setup__code">
+                        <code>{step.code}</code>
+                      </pre>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </details>
+        </section>
+      )}
+
       {/* ------------------------------------------- experiment resources
           Both sections hide themselves when no real link has been configured,
           so an experiment without them shows no empty or broken blocks.
@@ -180,7 +339,7 @@ export default function ExperimentOverviewPage() {
 
           The Resources row below remains for GitHub, which has no button of its
           own. */}
-      {(hasYouTube || hasGitHub) && (
+      {hasResources && (
         <section className="resource" style={{ marginTop: 'var(--sp-8)' }}>
           {hasYouTube && (
             <>
@@ -196,18 +355,55 @@ export default function ExperimentOverviewPage() {
             </>
           )}
 
-          {/* Only rendered when there is something left to list in it. */}
           {hasGitHub && (
-            <p className="resource__label" style={{ marginTop: 'var(--sp-4)' }}>
-              <Icon name="link" size={15} />
-              Resources
-            </p>
+            <>
+              <p className="resource__label" style={{ marginTop: 'var(--sp-4)' }}>
+                <Icon name="link" size={15} />
+                Resources
+              </p>
+              <div className="link-stack">
+                <LinkField label="GitHub Link" url={experiment.githubLink} kind="github" />
+              </div>
+            </>
           )}
 
-          {hasGitHub && (
-            <div className="link-stack">
-              <LinkField label="GitHub Link" url={experiment.githubLink} kind="github" />
-            </div>
+          {hasDownloads && (
+            <>
+              <p className="resource__label" style={{ marginTop: 'var(--sp-4)' }}>
+                <Icon name="arrowDown" size={15} />
+                Downloads
+              </p>
+              <div className="files">
+                {experiment.experimentFile?.url && (
+                  <FileDownload
+                    file={experiment.experimentFile}
+                    label="Download Experiment File"
+                  />
+                )}
+                {experiment.datasetFile?.url && (
+                  <FileDownload file={experiment.datasetFile} label="Download Dataset" />
+                )}
+              </div>
+            </>
+          )}
+
+          {references.length > 0 && (
+            <>
+              <p className="resource__label" style={{ marginTop: 'var(--sp-4)' }}>
+                <Icon name="book" size={15} />
+                References
+              </p>
+              <div className="link-stack">
+                {references.map((reference) => (
+                  <LinkField
+                    key={`${reference.label}-${reference.url}`}
+                    label={reference.label}
+                    url={reference.url}
+                    kind={reference.kind || 'link'}
+                  />
+                ))}
+              </div>
+            </>
           )}
         </section>
       )}
@@ -221,6 +417,16 @@ export default function ExperimentOverviewPage() {
       <div style={{ marginTop: 'var(--sp-6)' }}>
         <SummaryPanel summary={experiment.summary} takeaways={experiment.takeaways} />
       </div>
+
+      {overview.result && (
+        <section className="card card--pad" style={{ marginTop: 'var(--sp-5)' }}>
+          <div className="card__head">
+            <h2 className="card__title">Result and Conclusion</h2>
+            <Icon name="checkCircle" size={18} />
+          </div>
+          <p className="rich__p">{overview.result}</p>
+        </section>
+      )}
 
       <div className="name-panel" style={{ marginTop: 'var(--sp-5)' }}>
         <p className="name-panel__label">
@@ -244,18 +450,26 @@ export default function ExperimentOverviewPage() {
         </div>
       </div>
 
-      <div style={{ marginTop: 'var(--sp-6)' }}>
-        <RichContent
-          blocks={[
-            {
-              type: 'note',
-              title: 'Replacing the recordings',
-              text:
-                'Preview clips, the YouTube embed and the repository link are all read from the experiment record. Swapping in real media needs no change to this page.',
-            },
-          ]}
-        />
-      </div>
+      {/*
+        This is an administrator note, not student guidance. It stays on the
+        original six experiments, whose pages are otherwise left exactly as they
+        were, but is not shown on the later experiment pages where the student
+        content should stay focused on the exercise.
+      */}
+      {experiment.experimentNumber <= 6 && (
+        <div style={{ marginTop: 'var(--sp-6)' }}>
+          <RichContent
+            blocks={[
+              {
+                type: 'note',
+                title: 'Replacing the recordings',
+                text:
+                  'Preview clips, the YouTube embed and the repository link are all read from the experiment record. Swapping in real media needs no change to this page.',
+              },
+            ]}
+          />
+        </div>
+      )}
     </>
   )
 }

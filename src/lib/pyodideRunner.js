@@ -199,8 +199,13 @@ function loadingNotice(packages) {
  * packages are being fetched, so the existing Output block can report the wait
  * instead of appearing to hang. It is only ever a report: nothing here decides
  * the program's outcome.
+ *
+ * `files` is the part's Dataset files list. Each entry is copied into the
+ * interpreter's working directory before the program starts, so the browser
+ * has the same input file a notebook would have. The worker does the copying;
+ * this function only passes the list through.
  */
-export async function runPython(code, onStatus) {
+export async function runPython(code, onStatus, files = []) {
   const failure = await ready()
   if (!failure || failure.ok === false) {
     return { ok: false, output: '', error: failure?.error ?? 'The Python runtime is unavailable.' }
@@ -238,7 +243,7 @@ export async function runPython(code, onStatus) {
       onStatus,
     })
 
-    worker.postMessage({ type: 'run', id, code })
+    worker.postMessage({ type: 'run', id, code, files })
   })
 }
 

@@ -77,6 +77,25 @@ function buildCrumbs(pathname, getExperimentById, getModuleById) {
   }
 
   /*
+   * The four information pages are top-level destinations. Without an explicit
+   * branch they fall through to the "Page not found" trail even while the page
+   * itself renders, because only /modules and /experiments had a trail.
+   */
+  const staticPages = {
+    tools: 'Tools',
+    projects: 'Projects',
+    resources: 'Resources',
+    lab: 'Lab',
+  }
+
+  if (segments.length === 1 && staticPages[segments[0]]) {
+    return {
+      crumbs: [{ label: 'Home', to: '/' }, { label: staticPages[segments[0]] }],
+      fallbackTo: '/',
+    }
+  }
+
+  /*
    * Modules get their own trail, derived the same way: Home, Modules, the module,
    * and its files. A module that has not resolved yet - still loading, or not
    * there - falls back to the Modules page rather than claiming the page is not

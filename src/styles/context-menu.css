@@ -2,17 +2,15 @@
    Contextual three-dot menus
    ==========================================================================
 
-   One component, four placements: the student card, the institutional header
-   card, an experiment card and a part row. Everything below is positioning and
-   the two pieces of behaviour the markup cannot express - staying above the
-   card, and closing cleanly.
+   One component, two placements: the student ID card and the footer's
+   site-content menu. Everything below is positioning and the two pieces of
+   behaviour the markup cannot express - staying above the card, and closing
+   cleanly.
 
-   Deliberately additive. `.id-card`, `.uni-card`, `.exp-card` and
-   `.section-item` all keep their existing geometry; the menu is an absolutely
-   positioned child of a wrapper, so nothing that was already there reflows. That
-   is why the experiment and part rows gained a wrapper element: their menu has to
-   be a sibling of the link, not a child of it, or the button would be inside the
-   anchor and pressing it would navigate instead of editing.
+   Deliberately additive. `.id-card` keeps its existing geometry; the menu is an
+   absolutely positioned child of a wrapper, so nothing that was already there
+   reflows. The footer uses an in-flow override, because its trigger shares a row
+   with the subject code.
    ========================================================================== */
 
 .ctx-menu {
@@ -145,8 +143,9 @@
 }
 
 /*
- * Only two surfaces carry a menu now: the student ID card and the institutional
- * header card, both placed from the top-right of the text column they belong to.
+ * Only two surfaces carry a menu now: the student ID card and the footer's
+ * site-content menu. The student menu is placed from the top-right of the card;
+ * the footer trigger stays in normal flow beside the subject code.
  *
  * There is deliberately nothing here for an experiment card or a part row. Those
  * are the most-clicked elements on the page, and a control on them would be paid

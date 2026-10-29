@@ -54,11 +54,20 @@ function Block({ block }) {
         </ol>
       )
 
-    case 'note':
+    case 'note': {
+      /*
+       * Three states, one component. Notes with no tone keep the original
+       * markup, icon and warning appearance used by Experiments 1-6. `info`
+       * is the compact neutral panel for routine guidance, and `warning` is
+       * opted into only by genuinely cautionary notices.
+       */
+      const tone =
+        block.tone === 'info' ? 'info' : block.tone === 'warning' ? 'warning' : 'legacy'
+
       return (
-        <aside className="rich__note">
+        <aside className={`rich__note${tone === 'legacy' ? '' : ` rich__note--${tone}`}`}>
           <span className="rich__note-icon">
-            <Icon name="info" size={19} />
+            <Icon name={tone === 'warning' ? 'alert' : 'info'} size={19} />
           </span>
           <div>
             {block.title && <p className="rich__note-title">{block.title}</p>}
@@ -66,6 +75,7 @@ function Block({ block }) {
           </div>
         </aside>
       )
+    }
 
     case 'table':
       return (

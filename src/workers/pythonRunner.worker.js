@@ -67,6 +67,15 @@ const PYODIDE_PACKAGES = {
   requests: 'requests',
   bokeh: 'bokeh',
   altair: 'altair',
+
+  /*
+   * Experiment 8's text-analysis stack. BeautifulSoup is imported as `bs4`,
+   * wordcloud is imported under its own name, and NLTK is a Pyodide package
+   * even though its data files are not.
+   */
+  bs4: 'beautifulsoup4',
+  nltk: 'nltk',
+  wordcloud: 'wordcloud',
 }
 
 /*
@@ -107,7 +116,38 @@ const WHEEL_PACKAGES = {
   seaborn: { wheel: 'seaborn', bundled: ['numpy', 'pandas', 'matplotlib', 'scipy'] },
   openpyxl: { wheel: 'openpyxl', bundled: [] },
   xlsxwriter: { wheel: 'xlsxwriter', bundled: [] },
+
+  /*
+   * Experiment 8 uses the standalone VADER implementation as well as NLTK's
+   * copy. Pyodide does not bundle vaderSentiment, but its wheel is pure Python
+   * and installs successfully through micropip. `requests` is a real import of
+   * that wheel's module, so it is loaded from Pyodide first rather than being
+   * resolved from PyPI over the WebAssembly build.
+   */
+  vaderSentiment: { wheel: 'vaderSentiment', bundled: ['requests'] },
 }
+
+/*
+ * NLTK DATA FILES
+ * ===============
+ * NLTK is a Pyodide package; its corpora are not. More importantly, NLTK's own
+ * downloader cannot run in this worker: without the `ssl` package it reports
+ * "unknown url type: https", and with `ssl` loaded the fetch still fails. The
+ * package would therefore import successfully and then fail at
+ * `stopwords.words("english")` or `SentimentIntensityAnalyzer()`.
+ *
+ * The two resources the lab uses are small static files, so they are served
+ * beside the datasets and copied into the interpreter's virtual filesystem
+ * before the visitor's program runs. That is the browser equivalent of having
+ * already run `nltk.download(...)` on a local machine.
+ */
+const NLTK_DATA_FILES = [
+  { url: '/datasets/nltk_data/corpora/stopwords.zip', path: 'nltk_data/corpora/stopwords.zip' },
+  {
+    url: '/datasets/nltk_data/sentiment/vader_lexicon.zip',
+    path: 'nltk_data/sentiment/vader_lexicon.zip',
+  },
+]
 
 /** Formats a Python error the way a traceback reads, without the worker noise. */
 function describeError(error) {
@@ -182,6 +222,9 @@ function describeSyntaxError(error) {
 }
 
 let pyodide = null
+
+/* NLTK's data files are copied once; they never change during a session. */
+let nltkDataProvisioned = false
 
 /* Packages already present in this worker. Never fetched twice. */
 const loadedPackages = new Set()
@@ -398,8 +441,9 @@ function usesExcelEngine(code) {
 function quietSandboxAdvisories() {
   pyodide.runPython(`
 import warnings
-warnings.filterwarnings("ignore", message=".*[Pp]yarrow.*")
+warnings.filterwarnings("ignore", message="(?s).*[Pp]yarrow.*")
 warnings.filterwarnings("ignore", message=".*non-GUI backend.*")
+warnings.filterwarnings("ignore", message=".*non-interactive.*cannot be shown.*")
 `)
 }
 
@@ -419,6 +463,78 @@ function configureMatplotlib() {
 import matplotlib
 matplotlib.use("Agg", force=True)
 `)
+}
+
+/* A bare filename, never a path: a dataset cannot escape the working directory. */
+function safeFileName(value) {
+  const base = String(value || '').split(/[\\/]/).pop() || 'dataset'
+  return base.replace(/[\u0000-\u001f<>:"|?*]/g, '_')
+}
+
+/**
+ * Copies one static asset into the interpreter's virtual filesystem.
+ *
+ * `fetch` is available inside the worker and same-origin assets need no CORS
+ * permission. An HTTP error is raised rather than leaving the program to fail
+ * later with a misleading FileNotFoundError.
+ */
+async function writeAssetToFs(id, url, destination, label) {
+  self.postMessage({ type: 'progress', id, text: `Loading ${label}...` })
+
+  const response = await fetch(new URL(url, self.location.origin).href)
+  if (!response.ok) {
+    throw new Error(`${label} could not be loaded (HTTP ${response.status}).`)
+  }
+
+  const bytes = new Uint8Array(await response.arrayBuffer())
+  const directory = destination.slice(0, destination.lastIndexOf('/'))
+  if (directory) pyodide.FS.mkdirTree(directory)
+  pyodide.FS.writeFile(destination, bytes)
+}
+
+/** Puts NLTK's stopwords and VADER lexicon where `nltk.data` looks for them. */
+async function provisionNltkData(id) {
+  if (nltkDataProvisioned) return
+
+  const home = pyodide.runPython("import os; os.path.expanduser('~')")
+  for (const resource of NLTK_DATA_FILES) {
+    await writeAssetToFs(id, resource.url, `${home}/${resource.path}`, resource.path)
+  }
+  nltkDataProvisioned = true
+}
+
+/**
+ * Puts the part's supplied files in the working directory.
+ *
+ * This is the playground's file-input mechanism. There is no upload control in
+ * the page, so the files a part advertises in its Dataset files panel are the
+ * files the program sees. Code such as `open("reviews.html")` and
+ * `pd.read_csv("product_reviews.csv")` therefore runs exactly as written,
+ * instead of having to be rewritten around a browser-only API.
+ */
+async function provisionDatasets(id, files) {
+  const written = []
+
+  for (const file of files ?? []) {
+    if (!file?.url) continue
+    const name = safeFileName(file.name || file.url)
+    await writeAssetToFs(id, file.url, `${pyodide.FS.cwd()}/${name}`, name)
+    written.push(name)
+  }
+
+  return written
+}
+
+/** Why an input file could not be made available, in terms a student can act on. */
+function describeInputFailure(cause) {
+  return (
+    'An input file could not be loaded into the browser Python environment.\n\n' +
+    `${describeError(cause)}\n\n` +
+    'The program was not run. Download the file from the Dataset files panel on this page, ' +
+    'or use the experiment ZIP, and keep it in the same folder as the notebook when running ' +
+    'locally. In this browser playground the file is supplied automatically; there is no ' +
+    'upload control.'
+  )
 }
 
 /*
@@ -565,7 +681,7 @@ async function init(cdn) {
   }
 }
 
-async function run(id, code) {
+async function run(id, code, files = []) {
   if (!pyodide) {
     self.postMessage({ type: 'error', id, output: '', error: 'The Python runtime is not ready.' })
     return
@@ -657,6 +773,19 @@ async function run(id, code) {
   const magicNote = describeMagic(commands, satisfied, missing)
   output = magicNote
 
+  /*
+   * The program's inputs are made available BEFORE it runs. NLTK's corpora are
+   * provisioned only when NLTK is actually used, so an ordinary program does not
+   * pay for two irrelevant downloads.
+   */
+  try {
+    if (modules.includes('nltk')) await provisionNltkData(id)
+    await provisionDatasets(id, files)
+  } catch (cause) {
+    self.postMessage({ type: 'error', id, output, error: describeInputFailure(cause) })
+    return
+  }
+
   try {
     /*
      * stdout and stderr are captured rather than printed, so the visitor sees
@@ -747,6 +876,6 @@ self.addEventListener('message', (event) => {
   const message = event.data
 
   if (message.type === 'init') init(message.cdn)
-  else if (message.type === 'run') run(message.id, message.code)
+  else if (message.type === 'run') run(message.id, message.code, message.files)
   else if (message.type === 'compile') compile(message.id, message.code)
 })

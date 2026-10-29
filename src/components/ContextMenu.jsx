@@ -8,18 +8,18 @@ const EDGE = 8
 /**
  * A subtle three-dot menu, and the one place contextual actions live.
  *
- * Every editable thing on the site gets one of these: the student card, the
- * institutional header card, each experiment card, each part row, and the "+ ADD"
- * button. The menu itself carries no behaviour - it is handed items and renders
- * them - so the actions stay defined next to the thing they act on.
+ * Every editable surface that carries a menu uses one: the student ID card and
+ * the footer's site-content menu. The menu itself carries no behaviour - it is
+ * handed items and renders them - so the actions stay defined next to the thing
+ * they act on.
  *
  * Why the panel is portalled
  * --------------------------
  * The cards these sit on all use `overflow: hidden` to clip their decorative
  * borders, and an absolutely positioned descendant is clipped with them. A panel
- * rendered inside the student card or the header card was therefore invisible:
- * measured at 190x55 but cut off by its own card. So the panel is portalled to
- * <body> and positioned with `fixed`, which no ancestor can clip.
+ * rendered inside the student card was therefore invisible: measured at 190x55
+ * but cut off by its own card. So the panel is portalled to <body> and positioned
+ * with `fixed`, which no ancestor can clip.
  *
  * The other two constraints
  * -------------------------

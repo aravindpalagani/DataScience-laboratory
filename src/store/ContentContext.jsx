@@ -59,6 +59,7 @@ export function ContentProvider({ children }) {
     ready: !isSupabaseConfigured,
     error: null,
     updatedAt: null,
+    retrying: false,
   })
   const [migrationPending, setMigrationPending] = useState(needsMigration)
 
@@ -74,6 +75,18 @@ export function ContentProvider({ children }) {
     stateRef.current = state
   }, [state])
 
+  /*
+   * Applies a document that has just arrived from Supabase and keeps the ref in
+   * step. Nothing is replaced when the fetch returns null or fails: the cached or
+   * seeded copy stays on screen until a real document supersedes it.
+   */
+  const applyRemoteState = useCallback((remote) => {
+    if (!remote) return
+    stateRef.current = remote
+    setState(remote)
+    setMigrationPending(false)
+  }, [])
+
   /* ---------------------------------------------- initial remote fetch */
   useEffect(() => {
     if (!isSupabaseConfigured) return undefined
@@ -83,24 +96,51 @@ export function ContentProvider({ children }) {
       try {
         const remote = await fetchRemoteState()
         if (cancelled) return
-        if (remote) {
-          stateRef.current = remote
-          setState(remote)
-          setMigrationPending(false)
-        }
+        applyRemoteState(remote)
         setSync((current) => ({ ...current, ready: true, error: null }))
       } catch (error) {
         if (cancelled) return
         // The cached or seeded copy stays on screen. Only saving is affected,
         // and that is reported to the developer rather than hidden.
-        setSync({ ready: true, error: error.message, updatedAt: null })
+        setSync({ ready: true, error: error.message, updatedAt: null, retrying: false })
       }
     })()
 
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [applyRemoteState])
+
+  /**
+   * Re-attempts the initial read without discarding what is already on screen.
+   *
+   * The Modules page offers this when the read failed. A retry that succeeds
+   * replaces the cached copy with the shared document; a retry that fails leaves
+   * the cached copy untouched and keeps the connection error visible. The caller
+   * gets the real outcome, so it can show progress and does not have to assume.
+   */
+  const retrySync = useCallback(async () => {
+    if (!isSupabaseConfigured) {
+      return { ok: false, message: 'Supabase is not configured, so there is nothing to retry.' }
+    }
+
+    setSync((current) => ({ ...current, retrying: true }))
+
+    try {
+      const remote = await fetchRemoteState()
+      applyRemoteState(remote)
+      setSync((current) => ({ ...current, ready: true, error: null, retrying: false }))
+      return { ok: true, message: null }
+    } catch (error) {
+      setSync((current) => ({
+        ...current,
+        ready: true,
+        error: error.message,
+        retrying: false,
+      }))
+      return { ok: false, message: error.message }
+    }
+  }, [applyRemoteState])
 
   /* ---------------------------------------------- persistence */
   /**
@@ -436,6 +476,7 @@ export function ContentProvider({ children }) {
       /* supabase */
       supabaseReady: isSupabaseConfigured,
       sync,
+      retrySync,
       /*
        * True while the shared document has not arrived yet.
        *
@@ -473,6 +514,7 @@ export function ContentProvider({ children }) {
       requestExperimentsManager,
       requestModulesManager,
       sync,
+      retrySync,
       migrationPending,
       runMigration,
       status,

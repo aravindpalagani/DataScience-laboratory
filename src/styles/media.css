@@ -1058,6 +1058,34 @@
   line-height: var(--lh-normal);
 }
 
+/*
+ * Routine guidance: a compact neutral panel rather than a warning.
+ *
+ * The warning treatment above stays exactly as it was for genuine cautionary
+ * notices and for Experiments 1-6, which do not set a tone. This variant only
+ * changes colour, icon colour and padding, so it still reads as the same
+ * component in the same design system.
+ */
+.rich__note--info {
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--ink-200);
+}
+
+.rich__note--info .rich__note-icon {
+  color: var(--ink-400);
+}
+
+.rich__note--info .rich__note-title {
+  color: var(--ink-900);
+}
+
+.rich__note--info .rich__note-text {
+  font-size: var(--fs-sm);
+  color: var(--ink-600);
+}
+
 .rich__table-wrap {
   overflow-x: auto;
   border: 1px solid var(--line);

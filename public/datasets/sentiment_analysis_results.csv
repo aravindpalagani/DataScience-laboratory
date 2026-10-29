@@ -1,0 +1,21 @@
+title,review,rating,nltk_positive,nltk_negative,nltk_neutral,nltk_compound,vader_positive,vader_negative,vader_neutral,vader_compound,nltk_sentiment,vader_sentiment
+Great product,Excellent quality and very useful product. Delivery was fast and packaging was great.,5 out of 5,0.524,0.0,0.476,0.8999,0.524,0.0,0.476,0.8999,Positive,Positive
+Poor quality,Poor quality and the product stopped working after 2 days. Very disappointing.,2 out of 5,0.0,0.515,0.485,-0.8173,0.0,0.486,0.514,-0.8173,Negative,Negative
+Worth buying,Good performance and excellent value for money. I would recommend it.,4 out of 5,0.657,0.0,0.343,0.8885,0.622,0.0,0.378,0.8885,Positive,Positive
+Bad experience,Very bad product. I am disappointed and customer support was not helpful.,1 out of 5,0.143,0.487,0.37,-0.7597,0.136,0.463,0.402,-0.7597,Negative,Negative
+Excellent value,Great product with amazing features and a clear display.,5 out of 5,0.677,0.0,0.323,0.8885,0.636,0.0,0.364,0.8885,Positive,Positive
+Not satisfied,The product is slow and the battery is terrible. It does not last 3 hours.,2 out of 5,0.0,0.193,0.807,-0.4767,0.0,0.181,0.819,-0.4767,Negative,Negative
+Good daily use,Works well for daily use and the build quality feels solid.,4 out of 5,0.291,0.0,0.709,0.4019,0.291,0.0,0.709,0.4019,Positive,Positive
+Okay product,"The product is okay, but the price is high for these features.",3 out of 5,0.116,0.0,0.884,0.1154,0.116,0.0,0.884,0.1154,Positive,Positive
+Very good experience,Very good experience. The item arrived in 1 day and works perfectly.,5 out of 5,0.451,0.0,0.549,0.8122,0.425,0.0,0.575,0.8122,Positive,Positive
+Broken on arrival,The item was broken on arrival. I returned it and had a bad experience.,1 out of 5,0.0,0.398,0.602,-0.765,0.0,0.355,0.645,-0.765,Negative,Negative
+Amazing quality,Best product I have ever bought. Highly recommend to everyone.,5 out of 5,0.5,0.0,0.5,0.7902,0.466,0.0,0.534,0.7902,Positive,Positive
+Disappointed,Does not work as advertised. Waste of money.,1 out of 5,0.0,0.286,0.714,-0.4215,0.0,0.286,0.714,-0.4215,Negative,Negative
+Great features,Love all the features. Easy to use and very reliable.,5 out of 5,0.47,0.0,0.53,0.7964,0.47,0.0,0.53,0.7964,Positive,Positive
+Poor support,Product is fine but customer support is very slow to respond.,2 out of 5,0.355,0.0,0.645,0.6059,0.355,0.0,0.645,0.6059,Positive,Positive
+Fair deal,Decent product for the price. Nothing extraordinary but works fine.,3 out of 5,0.196,0.0,0.804,0.296,0.196,0.0,0.804,0.296,Positive,Positive
+Excellent service,Fast delivery and great customer service. Product works perfectly.,5 out of 5,0.542,0.0,0.458,0.8519,0.542,0.0,0.458,0.8519,Positive,Positive
+Not worth it,Overpriced and underperforming. Would not buy again.,1 out of 5,0.0,0.0,1.0,0.0,0.0,0.0,1.0,0.0,Neutral,Neutral
+Good build,Solid build quality and works as expected. Happy with the purchase.,4 out of 5,0.371,0.0,0.629,0.6486,0.371,0.0,0.629,0.6486,Positive,Positive
+Average,It's an average product. Does the job but nothing special.,3 out of 5,0.0,0.243,0.757,-0.438,0.0,0.243,0.757,-0.438,Negative,Negative
+Fantastic,Absolutely fantastic product. Exceeds all expectations.,5 out of 5,0.438,0.0,0.562,0.5984,0.438,0.0,0.562,0.5984,Positive,Positive

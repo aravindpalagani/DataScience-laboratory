@@ -26,7 +26,10 @@ import RoutePending from '../components/RoutePending.jsx'
  * Nothing here is a second system.
  */
 export default function ModulesPage() {
-  const { modules, requestModulesManager, contentPending } = useContent()
+  const { modules, requestModulesManager, contentPending, sync, retrySync } = useContent()
+
+  const connectionError = sync?.error ?? null
+  const retrying = Boolean(sync?.retrying)
 
   /*
    * "Copied" state for the Share control. Per-module, so two rows never claim to
@@ -81,15 +84,23 @@ export default function ModulesPage() {
         <div className="page-head__text">
           <span className="badge badge--navy">
             <Icon name="layers" size={12} />
-            {modules.length} {modules.length === 1 ? 'module' : 'modules'}
+            {connectionError && modules.length === 0
+              ? 'Library unavailable'
+              : `${modules.length} ${modules.length === 1 ? 'module' : 'modules'}`}
           </span>
           <h1 className="page-head__title">Modules</h1>
           <p className="page-head__lead">
-            {modules.length === 0
-              ? 'Lecture notes, slides, datasets and worksheets, grouped by topic.'
-              : `${fileTotal} ${fileTotal === 1 ? 'file' : 'files'} across ${modules.length} ${
-                  modules.length === 1 ? 'module' : 'modules'
-                }.`}
+            {connectionError
+              ? modules.length === 0
+                ? 'The module library could not be reached, so no modules can be shown. Nothing has been deleted.'
+                : `Showing ${modules.length} saved ${
+                    modules.length === 1 ? 'module' : 'modules'
+                  } from this browser. The module library could not be refreshed.`
+              : modules.length === 0
+                ? 'Lecture notes, slides, datasets and worksheets, grouped by topic.'
+                : `${fileTotal} ${fileTotal === 1 ? 'file' : 'files'} across ${modules.length} ${
+                    modules.length === 1 ? 'module' : 'modules'
+                  }.`}
           </p>
         </div>
 
@@ -107,28 +118,71 @@ export default function ModulesPage() {
         </button>
       </div>
 
-      {modules.length === 0 ? (
-        /*
-         * `.modules__empty`, not `.empty`. They look identical - the CSS composes
-         * them - but `.empty` names the experiment catalogue's no-results state and
-         * stays unique, so a selector for it cannot match both.
-         */
-        <div className="modules__empty">
-          <span className="empty__icon">
-            <Icon name="layers" size={24} />
+      {/*
+        A failed read is a connection state, not an empty library. The alert is
+        deliberately separate from the list below it: cached modules stay readable
+        and manageable, and they are labelled as a saved copy rather than passed off
+        as fresh data. The retry reuses the same fetch the page loaded with.
+      */}
+      {connectionError && (
+        <div className="connection-alert" role="alert">
+          <span className="connection-alert__icon" aria-hidden="true">
+            <Icon name="alert" size={20} />
           </span>
-          <h2 className="empty__title">No modules have been added yet</h2>
-          <p className="empty__text">
-            A module holds lecture notes, slides, datasets and worksheets for one topic. Use
-            <strong> + ADD MODULE</strong> to create the first one.
-          </p>
-          <button type="button" className="btn btn--primary" onClick={requestModulesManager}>
-            <span className="btn__plus" aria-hidden="true">
-              <Icon name="plus" size={15} strokeWidth={2.4} />
-            </span>
-            + ADD MODULE
+          <div className="connection-alert__body">
+            <h2 className="connection-alert__title">Module library unavailable</h2>
+            <p className="connection-alert__text">
+              {modules.length === 0
+                ? 'The site could not reach the module library, so no modules can be shown. Nothing has been deleted.'
+                : `The site could not reach the module library. The ${
+                    modules.length === 1 ? 'module' : 'modules'
+                  } below ${
+                    modules.length === 1 ? 'is a saved copy' : 'are saved copies'
+                  } from this browser and may be out of date.`}
+            </p>
+            <p className="connection-alert__detail">{connectionError}</p>
+          </div>
+          <button
+            type="button"
+            className="btn connection-alert__retry"
+            onClick={retrySync}
+            disabled={retrying}
+            aria-label={retrying ? 'Retrying the module library connection' : 'Retry the module library connection'}
+          >
+            {retrying ? (
+              <span className="spinner spinner--ink" aria-hidden="true" />
+            ) : (
+              <Icon name="refresh" size={15} />
+            )}
+            {retrying ? 'Retrying…' : 'Retry'}
           </button>
         </div>
+      )}
+
+      {modules.length === 0 ? (
+        connectionError ? null : (
+          /*
+           * `.modules__empty`, not `.empty`. They look identical - the CSS composes
+           * them - but `.empty` names the experiment catalogue's no-results state and
+           * stays unique, so a selector for it cannot match both.
+           */
+          <div className="modules__empty">
+            <span className="empty__icon">
+              <Icon name="layers" size={24} />
+            </span>
+            <h2 className="empty__title">No modules have been added yet</h2>
+            <p className="empty__text">
+              A module holds lecture notes, slides, datasets and worksheets for one topic. Use
+              <strong> + ADD MODULE</strong> to create the first one.
+            </p>
+            <button type="button" className="btn btn--primary" onClick={requestModulesManager}>
+              <span className="btn__plus" aria-hidden="true">
+                <Icon name="plus" size={15} strokeWidth={2.4} />
+              </span>
+              + ADD MODULE
+            </button>
+          </div>
+        )
       ) : (
         <div className="module-grid">
           {modules.map((module) => (

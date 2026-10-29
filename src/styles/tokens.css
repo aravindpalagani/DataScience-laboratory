@@ -120,7 +120,7 @@
   /* ---------------------------------------------------------------- layout */
   --container: 1340px;
   --container-narrow: 1080px;
-  --header-h: 64px;
+  --header-h: 72px;
   --context-h: 56px;
 
   --z-sticky: 20;

@@ -62,9 +62,9 @@ export default function UniversityHeaderCard() {
             items={menuItems}
           />
 
-          <h1 className="uni-card__university" id="uni-card-title">
+          <div className="uni-card__university" id="uni-card-title">
             {site.universityNameDisplay}
-          </h1>
+          </div>
 
           <p className="uni-card__lab">{site.labNameDisplay}</p>
 

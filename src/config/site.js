@@ -67,6 +67,10 @@ export const NAV_LINKS = [
    * also carry a modules section: one place, one click.
    */
   { to: '/modules', label: 'Modules' },
+  { to: '/tools', label: 'Tools' },
+  { to: '/projects', label: 'Projects' },
+  { to: '/resources', label: 'Resources' },
+  { to: '/lab', label: 'Lab' },
 ]
 
 export const FOOTER_LINKS = [

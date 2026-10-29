@@ -155,6 +155,7 @@ export default function SectionDetailPage() {
                 code={section.code}
                 language={section.codeLanguage}
                 fileName={section.codeFileName}
+                files={section.datasetFiles}
               />
             </section>
           )}

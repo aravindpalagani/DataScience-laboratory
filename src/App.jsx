@@ -22,6 +22,10 @@ const SectionDetailPage = lazy(() => import('./pages/SectionDetailPage.jsx'))
 const ModulePage = lazy(() => import('./pages/ModulePage.jsx'))
 const ModuleFilePage = lazy(() => import('./pages/ModuleFilePage.jsx'))
 const ModulesPage = lazy(() => import('./pages/ModulesPage.jsx'))
+const ToolsPage = lazy(() => import('./pages/ToolsPage.jsx'))
+const ProjectsPage = lazy(() => import('./pages/ProjectsPage.jsx'))
+const ResourcesPage = lazy(() => import('./pages/ResourcesPage.jsx'))
+const LabPage = lazy(() => import('./pages/LabPage.jsx'))
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage.jsx'))
 
 export default function App() {
@@ -91,6 +95,15 @@ function Shell() {
                 <Route path="/modules" element={<ModulesPage />} />
                 <Route path="/modules/:moduleId" element={<ModulePage />} />
                 <Route path="/modules/:moduleId/files/:filePath" element={<ModuleFilePage />} />
+
+                {/*
+                  Subject-level destinations. Each is a real route with its own
+                  page, so it has a genuine URL and "you are here" state.
+                */}
+                <Route path="/tools" element={<ToolsPage />} />
+                <Route path="/projects" element={<ProjectsPage />} />
+                <Route path="/resources" element={<ResourcesPage />} />
+                <Route path="/lab" element={<LabPage />} />
 
                 <Route path="*" element={<NotFoundPage />} />
               </Routes>

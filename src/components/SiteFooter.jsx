@@ -1,9 +1,25 @@
 import { Link } from 'react-router-dom'
 import { FOOTER_LINKS } from '../config/site.js'
 import { useContent } from '../store/ContentContext.jsx'
+import ContextMenu from './ContextMenu.jsx'
 
 export default function SiteFooter() {
-  const { site, isDefaultLogo } = useContent()
+  const { site, isDefaultLogo, requestEdit } = useContent()
+
+  /*
+   * The site editor used to be reached from the large institutional header
+   * card. That card was removed from the homepage as a duplicate of the top
+   * header, so its one action moves here: the footer already displays the
+   * university, laboratory and subject copy this editor changes.
+   */
+  const siteMenu = [
+    {
+      key: 'edit-site',
+      label: 'Edit site content',
+      icon: 'fileText',
+      onSelect: () => requestEdit({ kind: 'site' }),
+    },
+  ]
 
   return (
     <footer className="site-footer">
@@ -41,9 +57,17 @@ export default function SiteFooter() {
           &copy; {new Date().getFullYear()} {site.universityName}. Laboratory records are for
           academic use.
         </span>
-        <span className="mono">
-          {site.subjectCodeLabel}: {site.subjectCode}
-        </span>
+        <div className="site-footer__meta">
+          <span className="mono">
+            {site.subjectCodeLabel}: {site.subjectCode}
+          </span>
+          <ContextMenu
+            className="site-footer__menu"
+            label="Site content options"
+            items={siteMenu}
+            size={15}
+          />
+        </div>
       </div>
     </footer>
   )

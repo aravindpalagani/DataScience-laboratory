@@ -138,7 +138,7 @@ and there are three ways to ask:
 |-------|---------------|
 | **+ ADD** above the catalogue | The experiment management panel: every existing experiment with **Edit** and **Delete**, plus **+ Add new experiment** |
 | **⋮** on the student ID card | The student editor |
-| **⋮** on the institutional header card | The site content editor, with the site-wide tools below it |
+| **⋮** in the footer, beside the subject code | The site content editor, with the site-wide tools below it |
 
 Experiment cards and part rows carry no menu. They are the most-clicked things on
 the page, and a control on them would be paid for by every reader in the tab order
@@ -160,7 +160,7 @@ is appended, so it takes the next experiment number.
 
 ### Editing existing page text
 
-The text already on the page is editable. The header card's **⋮ → Edit site
+The text already on the page is editable. The footer's **⋮ → Edit site
 content** opens the site editor:
 
 ```
@@ -378,7 +378,7 @@ lets every visitor see the catalogue without credentials.
 src/store/
   contentStore.js      seed data, persistence, mutations, derived views
   ContentContext.jsx   provider + useExperiments / useExperiment / useActiveStudent
-src/components/ContextMenu.jsx   the reusable three-dot menu (student, site)
+src/components/ContextMenu.jsx   the reusable three-dot menu (student, footer site menu)
 src/styles/context-menu.css      its placement, panel and touch target sizes
 src/components/dev/    the panel, the three editors, confirm dialog, form fields
 src/lib/youtube.js     URL parsing and placeholder-URL detection

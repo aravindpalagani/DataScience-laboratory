@@ -45,7 +45,7 @@ pip list`
 
 export const RAW_EXPERIMENTS = [
   /* ==================================================================== 01 */
-  {
+{
     id: 'exp-01',
     experimentNumber: 1,
     experimentName: 'Exploratory Data Analysis on a Retail Sales Dataset',
@@ -341,7 +341,7 @@ Mean margin: 42.79%`,
   },
 
   /* ==================================================================== 02 */
-  {
+{
     id: 'exp-02',
     experimentNumber: 2,
     experimentName: 'Simple Linear Regression for Sales Prediction',
@@ -617,7 +617,7 @@ Saved outputs/regression_fit.png`,
   },
 
   /* ==================================================================== 03 */
-  {
+{
     id: 'exp-03',
     experimentNumber: 3,
     experimentName: 'Data Visualisation and Dashboarding with Matplotlib',
@@ -878,6 +878,2207 @@ print("Dashboard written to outputs/retail_dashboard.png")`,
       'tight_layout before save; 150 dpi for print',
     ],
   },
+
+  /* ==================================================================== 04 */
+
+  {
+    id: 'exp-04',
+    experimentNumber: 4,
+    experimentName: 'MultiIndex Operations with Pandas',
+    shortName: 'MultiIndex Operations',
+    tagline: 'Work with hierarchical indexes using MultiIndex Series and DataFrames.',
+    previewVideo: null,
+    previewPoster: '/media/lesson-detail.jpg',
+    youtubeVideo: null,
+    youtubeVideoId: null,
+    youtubeLink: 'https://www.youtube.com/watch?v=REPLACE_WITH_VIDEO_ID',
+    githubLink: 'https://github.com/REPLACE-WITH-YOUR-REPOSITORY',
+    tags: ['multiindex', 'pandas', 'hierarchical indexing'],
+
+    overview: {
+      lead:
+        'MultiIndex (hierarchical indexing) allows pandas objects to have multiple levels on an axis. This experiment covers creating MultiIndex Series and DataFrames, and performing unstack/stack operations to reshape data.',
+      dataset: {
+        name: 'multi_index_data.csv',
+        description:
+          'Student marks data organized by Department and Branch, plus year-over-year comparison data for Engineering and Science departments.',
+        fields: [
+          { name: 'Department', type: 'string', note: 'Engineering or Science' },
+          { name: 'Branch', type: 'string', note: 'CSE, ECE, Physics or Chemistry' },
+          { name: '2025', type: 'integer', note: 'Marks in 2025' },
+          { name: '2026', type: 'integer', note: 'Marks in 2026' },
+        ],
+      },
+      highlights: [
+        'Create MultiIndex Series and DataFrames from arrays and tuples',
+        'Access data using partial index keys (.loc)',
+        'Reshape data with unstack() and stack()',
+      ],
+      outcomes: [
+        'Understand hierarchical indexing in pandas',
+        'Access subsets of data using MultiIndex .loc',
+        'Reshape data between long and wide formats',
+      ],
+      tools: ['Python 3.10+', 'pandas'],
+    },
+
+    sections: [
+      {
+        id: 'multiindex-series',
+        sectionTitle: 'MultiIndex Series',
+        videoLink: {
+          kind: 'file',
+          url: '/media/exp04-part1-multiindex.mp4',
+          title: 'Experiment 04 - Part 1: MultiIndex Series',
+          description: 'Real execution recording of creating and accessing a MultiIndex Series.',
+        },
+        description:
+          'Create a pandas Series with a two-level MultiIndex (Department, Branch) and access data using partial index keys.',
+        blocks: [
+          {
+            type: 'p',
+            text:
+              'A MultiIndex Series is created with Department as the first level and Branch as the second. Data for specific departments and branches is accessed using .loc with partial and full index keys.',
+          },
+        ],
+        code: `import pandas as pd
+
+index = [
+    ['Engineering','Engineering','Science','Science'],
+    ['CSE','ECE','Physics','Chemistry']
+]
+multi_index = pd.MultiIndex.from_arrays(index, names=['Department','Branch'])
+marks = pd.Series([85,78,92,88], index=multi_index)
+
+print("Original Series:")
+print(marks)
+
+print("\nData for Engineering:")
+print(marks.loc['Engineering'])
+
+print("\nData for CSE:")
+print(marks.loc[('Engineering', 'CSE')])
+
+print("\nData for Science:")
+print(marks.loc['Science'])`,
+        codeLanguage: 'python',
+        codeFileName: '04a_multiindex_series.py',
+        output: `Original Series:
+Department   Branch
+Engineering  CSE          85
+             ECE          78
+Science      Physics      92
+             Chemistry    88
+dtype: int64
+
+Data for Engineering:
+Branch
+CSE    85
+ECE    78
+dtype: int64
+
+Data for CSE:
+85
+
+Data for Science:
+Branch
+Physics      92
+Chemistry    88
+dtype: int64`,
+        outputLabel: 'Console output',
+      },
+      {
+        id: 'multiindex-dataframe',
+        sectionTitle: 'MultiIndex DataFrame',
+        videoLink: {
+          kind: 'file',
+          url: '/media/exp04-part2-multiindex.mp4',
+          title: 'Experiment 04 - Part 2: MultiIndex DataFrame',
+          description: 'Real execution recording of MultiIndex DataFrame with unstack/stack operations.',
+        },
+        description:
+          'Create a DataFrame with MultiIndex rows (Department, Branch) and year columns, then reshape with unstack() and stack().',
+        blocks: [
+          {
+            type: 'p',
+            text:
+              'A MultiIndex DataFrame is created with Department and Branch as row levels and years as columns. The unstack() method pivots the innermost index level to columns, while stack() reverses the operation.',
+          },
+        ],
+        code: `import pandas as pd
+
+index = pd.MultiIndex.from_tuples(
+    [
+        ('Engineering','CSE'),
+        ('Engineering','ECE'),
+        ('Science','Physics'),
+        ('Science','Chemistry')
+    ],
+    names=['Department','Branch']
+)
+
+data = pd.DataFrame(
+    {
+        '2025':[85,78,92,88],
+        '2026':[90,82,95,91]
+    },
+    index=index
+)
+
+print("Original Tabular Data:")
+print(data)
+
+unstacked_data = data.unstack()
+print("\nData after Unstack():")
+print(unstacked_data)
+
+stacked_data = unstacked_data.stack()
+print("\nData after Stack():")
+print(stacked_data)`,
+        codeLanguage: 'python',
+        codeFileName: '04b_multiindex_dataframe.py',
+        output: `Original Tabular Data:
+                       2025  2026
+Department  Branch
+Engineering CSE          85    90
+            ECE          78    82
+Science     Physics      92    95
+            Chemistry    88    91
+
+Data after Unstack():
+             2025                          2026
+Branch        CSE Chemistry   ECE Physics   CSE Chemistry   ECE Physics
+Department
+Engineering  85.0       NaN  78.0     NaN  90.0       NaN  82.0     NaN
+Science       NaN      88.0   NaN    92.0   NaN      91.0   NaN    95.0
+
+Data after Stack():
+                       2025  2026
+Department  Branch
+Engineering CSE        85.0  90.0
+            Chemistry   NaN   NaN
+            ECE        78.0  82.0
+            Physics     NaN   NaN
+Science     CSE         NaN   NaN
+            Chemistry  88.0  91.0
+            ECE         NaN   NaN
+            Physics    92.0  95.0`,
+        outputLabel: 'Console output',
+      },
+      {
+        id: 'dataframe-operations',
+        sectionTitle: 'DataFrame Operations',
+        videoLink: {
+          kind: 'file',
+          url: '/media/exp04-part3-dataframe-ops.mp4',
+          title: 'Experiment 04 - Part 3: DataFrame Operations',
+          description: 'Real execution recording of DataFrame merge and combine_first operations.',
+        },
+        description:
+          'Merge two DataFrames on their index with an outer join, then use combine_first() to fill missing values from a second DataFrame.',
+        blocks: [
+          {
+            type: 'p',
+            text:
+              'Two student DataFrames with overlapping and non-overlapping index values are merged using an outer join. The combine_first() method then fills missing values from the second DataFrame into the first.',
+          },
+        ],
+        code: `import pandas as pd
+
+df1 = pd.DataFrame(
+    {
+        'Name':['Aravind','Sita','Ram'],
+        'Marks':[85,None,78],
+        'Grade':['A','B',None]
+    },
+    index=[101,102,103]
+)
+
+df2 = pd.DataFrame(
+    {
+        'Name':['Syam','Dhanush','Kiran'],
+        'Marks': [90,88,82],
+        'Grade': [None,'A','B']
+    },
+    index=[101,102,104]
+)
+
+print("First DataFrame:")
+print(df1)
+
+print("\nSecond DataFrame:")
+print(df2)
+
+merged = pd.merge(
+    df1,
+    df2,
+    left_index=True,
+    right_index=True,
+    how='outer',
+    suffixes=('_DF1', '_DF2')
+)
+print("\nMerged DataFrame:")
+print(merged)
+
+combined = df1.combine_first(df2)
+print("\nDataFrame after combine_first():")
+print(combined)`,
+        codeLanguage: 'python',
+        codeFileName: '04c_dataframe_operations.py',
+        output: `First DataFrame:
+        Name  Marks Grade
+101  Aravind   85.0     A
+102     Sita    NaN     B
+103      Ram   78.0   NaN
+
+Second DataFrame:
+        Name  Marks Grade
+101     Syam     90   NaN
+102  Dhanush     88     A
+104    Kiran     82     B
+
+Merged DataFrame:
+    Name_DF1  Marks_DF1 Grade_DF1 Name_DF2  Marks_DF2 Grade_DF2
+101  Aravind       85.0         A     Syam       90.0       NaN
+102     Sita        NaN         B  Dhanush       88.0         A
+103      Ram       78.0   NaN      NaN        NaN       NaN
+104      NaN        NaN       NaN    Kiran       82.0         B
+
+DataFrame after combine_first():
+        Name  Marks Grade
+101  Aravind   85.0     A
+102     Sita   88.0     B
+103      Ram   78.0   NaN
+104    Kiran   82.0     B`,
+        outputLabel: 'Console output',
+      },
+    ],
+
+    summary: [
+      'This experiment covered MultiIndex operations in pandas: creating a MultiIndex Series with hierarchical Department/Branch indexing, building a MultiIndex DataFrame with year columns, and reshaping data with unstack()/stack().',
+      'The merge operation combined two DataFrames on their index with an outer join, preserving all records. combine_first() filled missing values from the second DataFrame, producing a clean combined result.',
+      'MultiIndex enables sophisticated data organization where multiple index levels provide natural hierarchical access patterns.',
+    ],
+    takeaways: [
+      'MultiIndex allows hierarchical indexing with multiple levels per axis',
+      'Use .loc with partial keys to access subsets of a MultiIndex',
+      'unstack() pivots inner index levels to columns; stack() reverses it',
+      'combine_first() fills missing values from another DataFrame',
+    ],
+  },
+
+
+
+  /* ==================================================================== 05 */
+
+  {
+    id: 'exp-05',
+    experimentNumber: 5,
+    experimentName: 'Data Visualisation with Seaborn and Matplotlib',
+    shortName: 'Seaborn Visualisation',
+    tagline: 'Create statistical visualisations with Seaborn and Matplotlib on the Iris dataset.',
+    previewVideo: null,
+    previewPoster: '/media/lesson-detail.jpg',
+    youtubeVideo: null,
+    youtubeVideoId: null,
+    youtubeLink: 'https://www.youtube.com/watch?v=REPLACE_WITH_VIDEO_ID',
+    githubLink: 'https://github.com/REPLACE-WITH-YOUR-REPOSITORY',
+    tags: ['visualisation', 'seaborn', 'matplotlib', 'iris', 'statistical plots'],
+
+    overview: {
+      lead:
+        'Statistical visualisation communicates patterns in data more effectively than raw numbers. This experiment uses the Iris dataset to create line plots, scatter plots, histograms, and box plots with Seaborn and Matplotlib.',
+      dataset: {
+        name: 'iris.csv',
+        description:
+          'The classic Iris dataset with 150 records of sepal and petal measurements for three species: setosa, versicolor, and virginica. Loaded live from a public URL.',
+        fields: [
+          { name: 'sepal_length', type: 'float', note: 'Sepal length in cm' },
+          { name: 'sepal_width', type: 'float', note: 'Sepal width in cm' },
+          { name: 'petal_length', type: 'float', note: 'Petal length in cm' },
+          { name: 'petal_width', type: 'float', note: 'Petal width in cm' },
+          { name: 'species', type: 'string', note: 'setosa, versicolor, or virginica' },
+        ],
+      },
+      highlights: [
+        'Load the Iris dataset from a public URL',
+        'Create line plots showing sepal and petal length trends',
+        'Create scatter plots coloured by species',
+        'Create histograms with KDE overlays and box plots',
+      ],
+      outcomes: [
+        'Choose appropriate chart types for different questions',
+        'Use Seaborn for statistical visualisations with hue encoding',
+        'Interpret distributions and relationships in the data',
+      ],
+      tools: ['Python 3.10+', 'pandas', 'Matplotlib', 'Seaborn'],
+    },
+
+    sections: [
+      {
+        id: 'iris-visualisation',
+        sectionTitle: 'Iris Dataset Visualisation',
+        videoLink: {
+          kind: 'file',
+          url: '/media/exp05-part1-iris-visualisation.mp4',
+          title: 'Experiment 05 - Part 1: Iris Dataset Visualisation',
+          description: 'Real execution recording of Seaborn and Matplotlib visualisations on the Iris dataset.',
+        },
+        description:
+          'Load the Iris dataset from a public URL and create multiple visualisations: line plots of sepal/petal length, scatter plots coloured by species, histograms with KDE, and box plots.',
+        blocks: [
+          {
+            type: 'p',
+            text:
+              'The Iris dataset (150 records, 5 columns) is loaded from a public CSV URL. Four visualisations are created: a line plot of sepal and petal length across samples, a scatter plot of sepal length vs petal length coloured by species, a histogram with KDE overlay of sepal length distribution, and a box plot of petal length by species.',
+          },
+          {
+            type: 'note',
+            title: 'Dataset source',
+            text:
+              'The Iris dataset is fetched live from the seaborn-data GitHub mirror. An internet connection is required.',
+          },
+        ],
+        code: `import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+url = "https://raw.githubusercontent.com/mwaskom/seaborn-data/master/iris.csv"
+df = pd.read_csv(url)
+
+print("First Five Records:")
+print(df.head())
+
+print("\nDataset Information:")
+print(df.info())
+
+print("\nStatistical Summary:")
+print(df.describe())
+
+plt.figure(figsize=(8, 5))
+plt.plot(df.index, df["sepal_length"], label="Sepal Length")
+plt.plot(df.index, df["petal_length"], label="Petal Length")
+plt.xlabel("Sample Index")
+plt.ylabel("Length")
+plt.title("Sepal Length and Petal Length")
+plt.legend()
+plt.grid()
+plt.show()
+
+plt.figure(figsize=(8, 5))
+sns.scatterplot(data=df, x="sepal_length", y="petal_length", hue="species")
+plt.title("Sepal Length vs Petal Length")
+plt.xlabel("Sepal Length")
+plt.ylabel("Petal Length")
+plt.show()
+
+plt.figure(figsize=(8, 5))
+sns.histplot(data=df, x="sepal_length", hue="species", kde=True)
+plt.title("Distribution of Sepal Length")
+plt.xlabel("Sepal Length")
+plt.ylabel("Frequency")
+plt.show()
+
+plt.figure(figsize=(8, 5))
+sns.boxplot(data=df, x="species", y="petal_length")
+plt.title("Petal Length by Species")
+plt.xlabel("Species")
+plt.ylabel("Petal Length")
+plt.show()`,
+        codeLanguage: 'python',
+        codeFileName: '05_iris_visualisation.py',
+        output: `First Five Records:
+   sepal_length  sepal_width  petal_length  petal_width species
+0           5.1          3.5           1.4          0.2  setosa
+1           4.9          3.0           1.4          0.2  setosa
+2           4.7          3.2           1.3          0.2  setosa
+3           4.6          3.1           1.5          0.2  setosa
+4           5.0          3.6           1.4          0.2  setosa
+
+Dataset Information:
+<class 'pandas.DataFrame'>
+RangeIndex: 150 entries, 0 to 149
+Data columns (total 5 columns):
+ #   Column        Non-Null Count  Dtype
+---  ------        --------------  -----
+ 0   sepal_length  150 non-null    float64
+ 1   sepal_width   150 non-null    float64
+ 2   petal_length  150 non-null    float64
+ 3   petal_width   150 non-null    float64
+ 4   species       150 non-null    str
+dtypes: float64(4), str(1)
+memory usage: 6.0 KB
+
+Statistical Summary:
+       sepal_length  sepal_width  petal_length  petal_width
+count    150.000000   150.000000    150.000000   150.000000
+mean       5.843333     3.057333      3.758000     1.199333
+std        0.828066     0.435866      1.765298     0.762238
+min        4.300000     2.000000      1.000000     0.100000
+25%        5.100000     2.800000      1.600000     0.300000
+50%        5.800000     3.000000      4.350000     1.300000
+75%        6.400000     3.300000      5.100000     1.800000
+max        7.900000     4.400000      6.900000     2.500000`,
+        outputLabel: 'Console output',
+      },
+    ],
+
+    summary: [
+      'This experiment demonstrated statistical visualisation using Seaborn and Matplotlib on the Iris dataset. Four types of plots were created: line plots, scatter plots with hue encoding, histograms with KDE overlays, and box plots.',
+      'The line plot shows sepal length and petal length trends across all 150 samples. The scatter plot reveals clear separation between species based on sepal and petal measurements. The histogram shows the distribution of sepal length with species overlay, and the box plot compares petal length across species.',
+      'These visualisations demonstrate how different chart types answer different questions: trends over samples, relationships between variables, distribution shapes, and group comparisons.',
+    ],
+    takeaways: [
+      'Match the chart type to the question: trends, relationships, distributions, comparisons',
+      'Seaborn hue encoding adds a categorical dimension to scatter plots',
+      'KDE overlays on histograms show distribution shape alongside bin counts',
+    ],
+  },
+
+
+
+  /* ==================================================================== 06 */
+
+  {
+    id: 'exp-06',
+    experimentNumber: 6,
+    experimentName: 'Time Series with Pandas',
+    shortName: 'Time Series',
+    tagline: 'Work with datetime indexes, periods, and time zones in pandas.',
+    previewVideo: null,
+    previewPoster: '/media/lesson-detail.jpg',
+    youtubeVideo: null,
+    youtubeVideoId: null,
+    youtubeLink: 'https://www.youtube.com/watch?v=REPLACE_WITH_VIDEO_ID',
+    githubLink: 'https://github.com/REPLACE-WITH-YOUR-REPOSITORY',
+    tags: ['timeseries', 'pandas', 'datetime', 'time zones'],
+
+    overview: {
+      lead:
+        'Time series analysis requires specialised tools for handling dates, times, and time zones. This experiment covers datetime indexes, date ranges, period arithmetic, period frequency conversion, and time zone operations.',
+      dataset: {
+        name: '(generated)',
+        description:
+          'All data is generated in code: temperature readings over 5 days, a 7-day date range, monthly periods, and time-zone-aware series for India and New York.',
+        fields: [
+          { name: 'date', type: 'datetime', note: 'Date or timestamp' },
+          { name: 'temperature', type: 'integer', note: 'Temperature reading' },
+        ],
+      },
+      highlights: [
+        'Create datetime indexes and time series',
+        'Generate date ranges with different frequencies',
+        'Perform period arithmetic (add/subtract months)',
+        'Convert between period frequencies (monthly to daily)',
+        'Work with time zones (Asia/Kolkata, America/New_York)',
+      ],
+      outcomes: [
+        'Create and manipulate datetime indexes',
+        'Perform date arithmetic with Period objects',
+        'Convert between time zones accurately',
+        'Combine time series from different time zones',
+      ],
+      tools: ['Python 3.10+', 'pandas'],
+    },
+
+    sections: [
+      {
+        id: 'time-series',
+        sectionTitle: 'Time Series Operations',
+        videoLink: {
+          kind: 'file',
+          url: '/media/exp06-part1-time-series.mp4',
+          title: 'Experiment 06 - Part 1: Time Series Operations',
+          description: 'Real execution recording of pandas time series, period, and time zone operations.',
+        },
+        description:
+          'Create a time series from dates and temperatures, generate date ranges, perform period arithmetic, convert period frequencies, and work with time zones for India and New York.',
+        blocks: [
+          {
+            type: 'p',
+            text:
+              'This experiment demonstrates pandas time series capabilities: creating datetime indexes, generating date ranges, performing period arithmetic (adding/subtracting months), converting period frequencies, and handling time zones for Asia/Kolkata and America/New_York.',
+          },
+        ],
+        code: `import pandas as pd
+
+dates = pd.to_datetime([
+    '2026-01-01',
+    '2026-01-02',
+    '2026-01-03',
+    '2026-01-04',
+    '2026-01-05'
+])
+temperature = [28, 30, 29, 31, 32]
+time_series = pd.Series(temperature, index=dates)
+print(time_series)
+
+date_index = pd.date_range(start='2026-01-01', periods=7, freq='D')
+print("\n" + str(date_index))
+
+p = pd.Period('2026-01', freq='M')
+print("\nOriginal Period:")
+print(p)
+print("\nAfter adding 2:")
+print(p + 2)
+print("\nAfter adding 5:")
+print(p + 5)
+print("\nAfter subtracting 1:")
+print(p - 1)
+print("\nAfter subtracting 3:")
+print(p - 3)
+periods = pd.period_range(start='2026-01', periods=6, freq='M')
+print("\nRange of Periods:")
+print(periods)
+
+p = pd.Period('2026-01', freq='M')
+daily_start = p.asfreq('D', how='start')
+print("\nMonthly Period converted to Daily (Start):")
+print(daily_start)
+daily_end = p.asfreq('D', how='end')
+print("\nMonthly Period converted to Daily (End):")
+print(daily_end)
+period_index = pd.period_range(start='2026-01', periods=3, freq='M')
+print("\nOriginal PeriodIndex:")
+print(period_index)
+daily_period_index = period_index.asfreq('D', how='start')
+print("\nPeriodIndex converted to Daily Frequency:")
+print(daily_period_index)
+
+india_dates = pd.date_range(start='2026-01-01 09:00', periods=3, freq='h', tz='Asia/Kolkata')
+print("\n1. Date Range with Asia/Kolkata Time Zone:")
+print(india_dates)
+dates = pd.date_range(start='2026-01-01 09:00', periods=3, freq='h')
+print("\n2. Timezone-naive Date Range:")
+print(dates)
+localized_dates = dates.tz_localize('Asia/Kolkata')
+print("\n3. After Localizing to Asia/Kolkata:")
+print(localized_dates)
+new_york_dates = localized_dates.tz_convert('America/New_York')
+print("\n4. Converted to America/New_York:")
+print(new_york_dates)
+india_series = pd.Series([100, 200, 300], index=localized_dates)
+new_york_series = pd.Series([400, 500, 600], index=new_york_dates)
+print("\n5. India Time Series:")
+print(india_series)
+print("\nNew York Time Series:")
+print(new_york_series)
+combined_series = pd.concat([india_series, new_york_series])
+print("\n6. Combined Time Series:")
+print(combined_series)`,
+        codeLanguage: 'python',
+        codeFileName: '06_time_series.py',
+        output: `2026-01-01    28
+2026-01-02    30
+2026-01-03    29
+2026-01-04    31
+2026-01-05    32
+dtype: int64
+
+DatetimeIndex(['2026-01-01', '2026-01-02', '2026-01-03', '2026-01-04',
+               '2026-01-05', '2026-01-06', '2026-01-07'],
+              dtype='datetime64[us]', freq='D')
+
+Original Period:
+2026-01
+
+After adding 2:
+2026-03
+
+After adding 5:
+2026-06
+
+After subtracting 1:
+2025-12
+
+After subtracting 3:
+2025-10
+
+Range of Periods:
+PeriodIndex(['2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06'], dtype='period[M]')
+
+Monthly Period converted to Daily (Start):
+2026-01-01
+
+Monthly Period converted to Daily (End):
+2026-01-31
+
+Original PeriodIndex:
+PeriodIndex(['2026-01', '2026-02', '2026-03'], dtype='period[M]')
+
+PeriodIndex converted to Daily Frequency:
+PeriodIndex(['2026-01-01', '2026-02-01', '2026-03-01'], dtype='period[D]')
+
+1. Date Range with Asia/Kolkata Time Zone:
+DatetimeIndex(['2026-01-01 09:00:00+05:30', '2026-01-01 10:00:00+05:30',
+               '2026-01-01 11:00:00+05:30'],
+              dtype='datetime64[us, Asia/Kolkata]', freq='h')
+
+2. Timezone-naive Date Range:
+DatetimeIndex(['2026-01-01 09:00:00', '2026-01-01 10:00:00', '2026-01-01 11:00:00'],
+              dtype='datetime64[us]')
+
+3. After Localizing to Asia/Kolkata:
+DatetimeIndex(['2026-01-01 09:00:00+05:30', '2026-01-01 10:00:00+05:30',
+               '2026-01-01 11:00:00+05:30'],
+              dtype='datetime64[us, Asia/Kolkata]', freq=None)
+
+4. Converted to America/New_York:
+DatetimeIndex(['2025-12-31 22:30:00-05:00', '2025-12-31 23:30:00-05:00',
+               '2026-01-01 00:30:00-05:00'],
+              dtype='datetime64[us, America/New_York]', freq=None)
+
+5. India Time Series:
+2026-01-01 09:00:00+05:30    100
+2026-01-01 10:00:00+05:30    200
+2026-01-01 11:00:00+05:30    300
+dtype: int64
+
+New York Time Series:
+2025-12-31 22:30:00-05:00    400
+2025-12-31 23:30:00-05:00    500
+2026-01-01 00:30:00-05:00    600
+dtype: int64
+
+6. Combined Time Series:
+2026-01-01 09:00:00+05:30    100
+2026-01-01 10:00:00+05:30    200
+2026-01-01 11:00:00+05:30    300
+2025-12-31 22:30:00-05:00    400
+2025-12-31 23:30:00-05:00    500
+2026-01-01 00:30:00-05:00    600
+dtype: int64`,
+        outputLabel: 'Console output',
+      },
+    ],
+
+    summary: [
+      'This experiment covered pandas time series operations: creating datetime indexes and time series, generating date ranges, performing period arithmetic, converting between period frequencies, and working with time zones.',
+      'Temperature readings over 5 days were stored in a time series with a datetime index. A 7-day date range was generated with daily frequency. Period arithmetic showed adding and subtracting months from a January 2026 period. Period frequency conversion demonstrated changing from monthly to daily frequency.',
+      'Time zone operations showed creating date ranges in Asia/Kolkata, localizing naive dates, converting to America/New_York, and combining time series from different time zones using pd.concat().',
+    ],
+    takeaways: [
+      'Datetime indexes enable time-based indexing and slicing of series',
+      'Period objects handle calendar-aware arithmetic (months, years)',
+      'Time zone conversion preserves the instant in time while changing the displayed time',
+      'pd.concat() combines time series even when indexes span different time zones',
+    ],
+  },
+
+
+
+  /* ==================================================================== 07 */
+{
+    id: 'exp-07',
+    experimentNumber: 7,
+    experimentName: 'GroupBy Operations on Student Marks',
+    shortName: 'GroupBy Operations',
+    tagline: 'Aggregate and summarise student records by department and year with pandas groupby.',
+    previewVideo: '/media/exp07-part1-groupby.mp4',
+    previewPoster: '/media/lesson-detail.jpg',
+    youtubeVideo: null,
+    youtubeVideoId: null,
+    youtubeLink: null,
+    githubLink: null,
+    tags: ['groupby', 'pandas', 'aggregation', 'student marks'],
+
+    overview: {
+      lead:
+        'GroupBy is one of pandas\' most powerful patterns: split a dataset into groups, apply an aggregation to each, and combine the results. This experiment works through a student marks DataFrame grouped by department, then by department and year, and finishes with the classic Iris dataset grouped by species.',
+      aim:
+        'To use pandas GroupBy to split, aggregate and compare student marks by department and by department and year, then apply the same workflow to the Iris dataset.',
+      theory: [
+        'GroupBy implements the split-apply-combine strategy. The rows are split into groups that share a key, an aggregation is applied inside each group, and the per-group results are combined into a new Series or DataFrame.',
+        'A single grouping key produces one index level. Grouping by Department and Year together produces a MultiIndex, so each row of the result is identified by both values. Passing a dictionary or a list of aggregation names lets one call compute several statistics at once.',
+        'The means are descriptive summaries of the supplied records. They describe these eight students and the 150 Iris flowers; they are not estimates for a wider population.',
+      ],
+      prerequisites: [
+        'Python 3.10 or newer with pandas for local work.',
+        'Comfort with creating a pandas DataFrame and selecting columns.',
+        'The student, Iris and groupby output files are supplied with the experiment.',
+      ],
+      localSetup: {
+        intro:
+          'Optional. The browser playground already supplies the packages and data files, so use these steps only when running the experiment locally.',
+        steps: [
+          {
+            text: 'Install Python 3.10 or newer, then install pandas:',
+            code: 'pip install pandas',
+          },
+          {
+            text:
+              'Download exp07-groupby.zip from this page and keep its files beside your script. Part 3 uses iris.csv when present and otherwise loads the same data from the public seaborn-data mirror.',
+          },
+        ],
+      },
+      procedure: [
+        'Build the eight-record student table, then load or inspect the supplied student_marks.csv copy.',
+        'Group by Department, print each group, and compute the mean Marks per department.',
+        'Group by Department and Year, print each multi-key group, and compute the mean Marks for every combination.',
+        'Load the Iris dataset and group by species to aggregate sepal and petal measurements.',
+        'Compare the group means and record the result.',
+      ],
+      result:
+        'The student table contains eight records. Mean marks are 86.25 for CSE and 79.50 for ECE. Grouping by Department and Year gives CSE Year 2 = 83.33, CSE Year 3 = 95.00, ECE Year 2 = 70.00 and ECE Year 3 = 82.67. The Iris dataset has 50 flowers per species, and average petal length rises from 1.462 cm for setosa to 4.260 cm for versicolor and 5.552 cm for virginica.',
+      dataset: {
+        name: 'student_marks.csv',
+        description:
+          'Eight student records used in the notebook: Name, Department, Year and Marks. The file is supplied so the values can be inspected without running the notebook. Part 7C uses the 150-record Iris dataset; an offline copy (iris.csv) is included in the download and the code falls back to the public seaborn-data URL when the local copy is absent.',
+        source: {
+          label: 'Iris dataset - seaborn-data mirror',
+          url: 'https://github.com/mwaskom/seaborn-data',
+        },
+        fields: [
+          { name: 'Name', type: 'string', note: 'Student name' },
+          { name: 'Department', type: 'string', note: 'CSE or ECE' },
+          { name: 'Year', type: 'integer', note: 'Academic year (2 or 3)' },
+          { name: 'Marks', type: 'integer', note: 'Marks obtained' },
+        ],
+      },
+      highlights: [
+        'Group by a single column and inspect each group',
+        'Group by multiple columns for hierarchical aggregation',
+        'Apply several aggregations in one call',
+        'Work with the Iris dataset loaded from a local copy or public URL',
+      ],
+      outcomes: [
+        'Use pandas groupby to split, apply and combine data',
+        'Read hierarchical group results and multi-level indexes',
+        'Derive and interpret per-group summary statistics',
+      ],
+      tools: ['Python 3.10+', 'pandas'],
+    },
+
+    experimentFile: {
+      url: '/downloads/exp07-groupby.zip',
+      name: 'exp07-groupby.zip',
+    },
+    datasetFile: {
+      url: '/datasets/student_marks.csv',
+      name: 'student_marks.csv',
+    },
+    videoDisclosure:
+      'The three part videos are generated demonstrations built from the notebook code and the captured console output. They are animated walkthroughs, not screen recordings of a live session.',
+
+    sections: [
+      {
+        id: 'groupby-department',
+        sectionTitle: 'Group by Department',
+        videoLink: {
+          kind: 'file',
+          url: '/media/exp07-part1-groupby.mp4',
+          title: 'Experiment 07 - Part 1: Group by Department',
+          description: 'Generated demonstration animation of pandas GroupBy on student marks, grouped by department. It is not a screen recording.',
+        },
+        description:
+          'Split the student marks table by department and view each group, then compute the average marks per department.',
+        blocks: [
+          {
+            type: 'p',
+            text:
+              'The student records are divided into CSE and ECE groups. Each group is shown in full, followed by the mean marks for each department.',
+          },
+        ],
+        code: `import pandas as pd
+
+data = {
+    'Name': ['Ravi', 'Sita', 'Arun', 'Priya', 'Kiran', 'Anil', 'Lakshmi', 'Rahul'],
+    'Department': ['CSE', 'CSE', 'ECE', 'ECE', 'CSE', 'ECE', 'CSE', 'ECE'],
+    'Year': [2, 2, 3, 3, 2, 3, 3, 2],
+    'Marks': [85, 90, 78, 88, 75, 82, 95, 70]
+}
+
+df = pd.DataFrame(data)
+
+print("Original DataFrame:")
+print(df)
+
+print("\\n1. Group by Department:")
+
+group1 = df.groupby('Department')
+
+for name, group in group1:
+    print("\\nDepartment:", name)
+    print(group)
+
+print("\\nAverage Marks by Department:")
+print(df.groupby('Department')['Marks'].mean())`,
+        codeLanguage: 'python',
+        codeFileName: '07a_groupby_department.py',
+        output: `Original DataFrame:
+      Name Department  Year  Marks
+0     Ravi        CSE     2     85
+1     Sita        CSE     2     90
+2     Arun        ECE     3     78
+3    Priya        ECE     3     88
+4    Kiran        CSE     2     75
+5     Anil        ECE     3     82
+6  Lakshmi        CSE     3     95
+7    Rahul        ECE     2     70
+
+1. Group by Department:
+
+Department: CSE
+      Name Department  Year  Marks
+0     Ravi        CSE     2     85
+1     Sita        CSE     2     90
+4    Kiran        CSE     2     75
+6  Lakshmi        CSE     3     95
+
+Department: ECE
+    Name Department  Year  Marks
+2   Arun        ECE     3     78
+3  Priya        ECE     3     88
+5   Anil        ECE     3     82
+7  Rahul        ECE     2     70
+
+Average Marks by Department:
+Department
+CSE    86.25
+ECE    79.50
+Name: Marks, dtype: float64`,
+        outputLabel: 'Console output',
+        datasetFiles: [
+          { url: '/datasets/student_marks.csv', name: 'student_marks.csv' },
+        ],
+      },
+      {
+        id: 'groupby-department-year',
+        sectionTitle: 'Group by Department and Year',
+        videoLink: {
+          kind: 'file',
+          url: '/media/exp07-part2-groupby.mp4',
+          title: 'Experiment 07 - Part 2: Group by Department and Year',
+          description: 'Generated demonstration animation of multi-column GroupBy on student marks. It is not a screen recording.',
+        },
+        description:
+          'Group by Department and Year at the same time, inspect each multi-key group, and compute the mean marks for every department and year combination.',
+        blocks: [
+          {
+            type: 'p',
+            text:
+              'The same eight student records are grouped by two keys. The output shows four groups - CSE Year 2, CSE Year 3, ECE Year 2 and ECE Year 3 - followed by their mean marks.',
+          },
+          {
+            type: 'note',
+            tone: 'info',
+            title: 'Single vs multiple keys',
+            text:
+              'One key returns one index level. Two keys return a MultiIndex, and each mean is identified by both the department and the year.',
+          },
+        ],
+        code: `import pandas as pd
+
+data = {
+    'Name': ['Ravi', 'Sita', 'Arun', 'Priya', 'Kiran', 'Anil', 'Lakshmi', 'Rahul'],
+    'Department': ['CSE', 'CSE', 'ECE', 'ECE', 'CSE', 'ECE', 'CSE', 'ECE'],
+    'Year': [2, 2, 3, 3, 2, 3, 3, 2],
+    'Marks': [85, 90, 78, 88, 75, 82, 95, 70]
+}
+
+df = pd.DataFrame(data)
+
+print("2. Group by Department and Year:")
+
+group2 = df.groupby(['Department', 'Year'])
+
+for name, group in group2:
+    print("\\nGroup:", name)
+    print(group)
+
+print("\\nAverage Marks by Department and Year:")
+print(df.groupby(['Department', 'Year'])['Marks'].mean())`,
+        codeLanguage: 'python',
+        codeFileName: '07b_groupby_department_year.py',
+        output: `2. Group by Department and Year:
+
+Group: ('CSE', 2)
+    Name Department  Year  Marks
+0   Ravi        CSE     2     85
+1   Sita        CSE     2     90
+4  Kiran        CSE     2     75
+
+Group: ('CSE', 3)
+      Name Department  Year  Marks
+6  Lakshmi        CSE     3     95
+
+Group: ('ECE', 2)
+    Name Department  Year  Marks
+7  Rahul        ECE     2     70
+
+Group: ('ECE', 3)
+    Name Department  Year  Marks
+2   Arun        ECE     3     78
+3  Priya        ECE     3     88
+5   Anil        ECE     3     82
+
+Average Marks by Department and Year:
+Department  Year
+CSE         2       83.333333
+            3       95.000000
+ECE         2       70.000000
+            3       82.666667
+Name: Marks, dtype: float64`,
+        outputLabel: 'Console output',
+        datasetFiles: [
+          { url: '/datasets/student_marks.csv', name: 'student_marks.csv' },
+        ],
+      },
+      {
+        id: 'groupby-iris',
+        sectionTitle: 'GroupBy with Iris Dataset',
+        videoLink: {
+          kind: 'file',
+          url: '/media/exp07-part3-groupby.mp4',
+          title: 'Experiment 07 - Part 3: GroupBy with Iris Dataset',
+          description: 'Generated demonstration animation of GroupBy on the Iris dataset by species. It is not a screen recording.',
+        },
+        description:
+          'Load the Iris dataset and group by species to compute count, sum, mean, standard deviation, minimum and maximum for each measurement column.',
+        blocks: [
+          {
+            type: 'p',
+            text:
+              'The Iris dataset has 150 records and five columns. Records are grouped by species, and summary statistics are computed for sepal length, sepal width, petal length and petal width.',
+          },
+          {
+            type: 'note',
+            tone: 'info',
+            title: 'Iris data source',
+            text:
+              'Part 3 uses the supplied iris.csv when it is present and otherwise loads the same file from the public seaborn-data GitHub mirror. The file is also listed under Dataset files.',
+          },
+        ],
+        code: `from pathlib import Path
+import pandas as pd
+
+url = "https://raw.githubusercontent.com/mwaskom/seaborn-data/master/iris.csv"
+local = Path("iris.csv")
+df = pd.read_csv(local if local.exists() else url)
+
+print("First 5 Records:")
+print(df.head())
+
+print("\\nDataset Information:")
+df.info()
+
+print("\\nStatistical Summary:")
+print(df.describe())
+
+print("\\n1. GroupBy using a Single Column:")
+group_single = df.groupby('species')['sepal_length'].agg(
+    ['count', 'sum', 'mean', 'std', 'min', 'max']
+)
+print(group_single)
+
+print("\\n2. Summary Statistics by Species:")
+summary = df.groupby('species').agg({
+    'sepal_length': ['mean', 'std', 'min', 'max'],
+    'sepal_width': ['mean', 'std', 'min', 'max'],
+    'petal_length': ['mean', 'std', 'min', 'max'],
+    'petal_width': ['mean', 'std', 'min', 'max'],
+})
+print(summary)
+
+print("\\n3. Number of Records in Each Species:")
+print(df['species'].value_counts())
+
+print("\\nAverage Petal Length by Species:")
+print(df.groupby('species')['petal_length'].mean())`,
+        codeLanguage: 'python',
+        codeFileName: '07c_groupby_iris.py',
+        output: `First 5 Records:
+   sepal_length  sepal_width  petal_length  petal_width species
+0           5.1          3.5           1.4          0.2  setosa
+1           4.9          3.0           1.4          0.2  setosa
+2           4.7          3.2           1.3          0.2  setosa
+3           4.6          3.1           1.5          0.2  setosa
+4           5.0          3.6           1.4          0.2  setosa
+
+Dataset Information:
+<class 'pandas.DataFrame'>
+RangeIndex: 150 entries, 0 to 149
+Data columns (total 5 columns):
+ #   Column        Non-Null Count  Dtype  
+---  ------        --------------  -----  
+ 0   sepal_length  150 non-null    float64
+ 1   sepal_width   150 non-null    float64
+ 2   petal_length  150 non-null    float64
+ 3   petal_width   150 non-null    float64
+ 4   species       150 non-null    str    
+dtypes: float64(4), str(1)
+memory usage: 6.0 KB
+
+Statistical Summary:
+       sepal_length  sepal_width  petal_length  petal_width
+count    150.000000   150.000000    150.000000   150.000000
+mean       5.843333     3.057333      3.758000     1.199333
+std        0.828066     0.435866      1.765298     0.762238
+min        4.300000     2.000000      1.000000     0.100000
+25%        5.100000     2.800000      1.600000     0.300000
+50%        5.800000     3.000000      4.350000     1.300000
+75%        6.400000     3.300000      5.100000     1.800000
+max        7.900000     4.400000      6.900000     2.500000
+
+1. GroupBy using a Single Column:
+            count    sum   mean       std  min  max
+species
+setosa         50  250.3  5.006  0.352490  4.3  5.8
+versicolor     50  296.8  5.936  0.516171  4.9  7.0
+virginica      50  329.4  6.588  0.635880  4.9  7.9
+
+2. Summary Statistics by Species:
+           sepal_length                      ... petal_width                    
+                   mean       std  min  max  ...        mean       std  min  max
+species                                      ...                                
+setosa            5.006  0.352490  4.3  5.8  ...       0.246  0.105386  0.1  0.6
+versicolor        5.936  0.516171  4.9  7.0  ...       1.326  0.197753  1.0  1.8
+virginica         6.588  0.635880  4.9  7.9  ...       2.026  0.274650  1.4  2.5
+
+[3 rows x 16 columns]
+
+3. Number of Records in Each Species:
+species
+setosa        50
+versicolor    50
+virginica     50
+Name: count, dtype: int64
+
+Average Petal Length by Species:
+species
+setosa        1.462
+versicolor    4.260
+virginica     5.552
+Name: petal_length, dtype: float64`,
+        outputLabel: 'Console output',
+        datasetFiles: [
+          { url: '/datasets/iris.csv', name: 'iris.csv' },
+        ],
+      },
+    ],
+
+    summary: [
+      'This experiment demonstrated pandas GroupBy on two related tables: the eight student records grouped by department, then by department and year, and the 150-record Iris dataset grouped by species.',
+      'Grouping by department gave CSE a mean of 86.25 marks and ECE a mean of 79.50. Adding Year split those groups further: CSE Year 2 averaged 83.33 and CSE Year 3 averaged 95.00, while ECE Year 2 averaged 70.00 and ECE Year 3 averaged 82.67.',
+      'The Iris data contained 50 flowers per species. Average petal length was 1.462 cm for setosa, 4.260 cm for versicolor and 5.552 cm for virginica, showing how a groupby aggregation turns raw rows into comparable summaries.',
+    ],
+    takeaways: [
+      'GroupBy splits data, applies an aggregation, and combines the results',
+      'Multiple columns define a group hierarchy and produce a MultiIndex',
+      'One aggregation call can compute several statistics at once',
+      'Group means describe the supplied records; they are not population estimates',
+    ],
+    references: [
+      {
+        label: 'pandas - Group by: split-apply-combine',
+        url: 'https://pandas.pydata.org/docs/user_guide/groupby.html',
+        kind: 'link',
+      },
+      {
+        label: 'seaborn-data - Iris CSV mirror',
+        url: 'https://github.com/mwaskom/seaborn-data',
+        kind: 'link',
+      },
+      {
+        label: 'UCI Machine Learning Repository - Iris',
+        url: 'https://archive.ics.uci.edu/dataset/53/iris',
+        kind: 'link',
+      },
+    ],
+  },
+
+  /* ==================================================================== 08 */
+{
+    id: 'exp-08',
+    experimentNumber: 8,
+    experimentName: 'Product Review Sentiment Analysis',
+    shortName: 'Review Sentiment Analysis',
+    tagline: 'Extract reviews from HTML, classify sentiment with VADER, and visualise the results.',
+    previewVideo: '/media/exp08-part1-sentiment.mp4',
+    previewPoster: '/media/lesson-detail.jpg',
+    youtubeVideo: null,
+    youtubeVideoId: null,
+    youtubeLink: null,
+    githubLink: null,
+    tags: ['nlp', 'sentiment', 'vader', 'wordcloud', 'web scraping'],
+
+    overview: {
+      lead:
+        'Natural language processing turns unstructured text into labelled insight. This experiment parses product reviews from an HTML page, classifies each review as Positive, Negative or Neutral using VADER sentiment analysis, generates word clouds for each sentiment class, and plots descriptive statistics of the review text.',
+      aim:
+        'To extract product review records from HTML, classify their sentiment with VADER, and describe the review corpus with word clouds and lexical statistics.',
+      theory: [
+        'VADER is a rule-based sentiment analyser designed for short informal text. It combines a sentiment lexicon with rules for negation, intensity and punctuation, and returns positive, negative, neutral and compound scores. The compound score is a normalised value between -1 and 1.',
+        'The standard thresholds used here are compound >= 0.05 for Positive, compound <= -0.05 for Negative, and everything in between for Neutral. These thresholds are conventions supplied by VADER, not probabilities.',
+        'A word cloud sizes each word by frequency. It is a descriptive visualisation, not a statistical test, and it inherits every limitation of the input text. The twenty reviews in this experiment are synthetic demonstration data written for the exercise; the sentiment counts describe only those twenty sentences and say nothing about real customers.',
+      ],
+      prerequisites: [
+        'Python 3.10 or newer for local work.',
+        'Familiarity with HTML basics, pandas DataFrames and basic plotting.',
+        'The review HTML and CSV files are supplied with the experiment; no live scraping is required.',
+      ],
+      localSetup: {
+        intro:
+          'Optional. The browser playground already supplies the packages, NLTK resources and data files, so use these steps only when running the experiment locally.',
+        steps: [
+          {
+            text: 'Install Python 3.10 or newer, then install the packages used in the five parts:',
+            code: 'pip install pandas beautifulsoup4 vaderSentiment wordcloud nltk matplotlib seaborn',
+          },
+          {
+            text: 'Download the NLTK resources used by Parts 3 and 4 once:',
+            code: 'python -m nltk.downloader stopwords vader_lexicon',
+          },
+          {
+            text:
+              'Download exp08-sentiment.zip and keep its files beside your script. Each part reads the input listed in its Dataset files panel, in part order.',
+          },
+        ],
+      },
+      procedure: [
+        'Parse reviews.html with BeautifulSoup and select each .review block.',
+        'Extract the title, review text and rating into a DataFrame and save product_reviews.csv.',
+        'Classify each review with VADER compound scores and save the labels.',
+        'Generate word clouds for all, positive and negative reviews.',
+        'Compute lexical statistics, compare NLTK VADER with standalone vaderSentiment, and plot the compound scores.',
+      ],
+      result:
+        'Twenty synthetic reviews were extracted. VADER classified 13 as Positive, 6 as Negative and 1 as Neutral. NLTK VADER and the standalone vaderSentiment package produced the same labels. Across the twenty reviews the mean stopword count was 4.30, mean numeric-token count 0.15, mean word count 10.65, mean character count 64.0 and mean average word length 5.081.',
+      dataset: {
+        name: 'product_reviews.csv',
+        description:
+          'Twenty synthetic demonstration product reviews created for this exercise, extracted from reviews.html. The file has title, review and rating columns; sentiment is added in Part 2. Derived outputs include product_reviews_analyzed.csv, review_statistics.csv and sentiment_analysis_results.csv. These are not live scraped customer reviews.',
+        fields: [
+          { name: 'title', type: 'string', note: 'Review title' },
+          { name: 'review', type: 'string', note: 'Review body text' },
+          { name: 'rating', type: 'string', note: 'Star rating, e.g. "5 out of 5"' },
+          { name: 'sentiment', type: 'string', note: 'Derived in Part 2: Positive, Negative or Neutral' },
+        ],
+      },
+      highlights: [
+        'Parse HTML review blocks with BeautifulSoup',
+        'Classify sentiment with VADER compound scores',
+        'Generate word clouds per sentiment class',
+        'Plot distributions of review statistics with seaborn',
+      ],
+      outcomes: [
+        'Extract structured records from semi-structured HTML',
+        'Apply a lexicon-based sentiment classifier',
+        'Visualise text data with word clouds and histograms',
+        'State the limits of a small synthetic corpus',
+      ],
+      tools: ['Python 3.10+', 'pandas', 'BeautifulSoup', 'vaderSentiment', 'wordcloud', 'matplotlib', 'seaborn', 'nltk'],
+    },
+
+    experimentFile: {
+      url: '/downloads/exp08-sentiment.zip',
+      name: 'exp08-sentiment.zip',
+    },
+    datasetFile: {
+      url: '/datasets/product_reviews.csv',
+      name: 'product_reviews.csv',
+    },
+    videoDisclosure:
+      'The five part videos are generated demonstrations built from the notebook code and the captured console output. They are animated walkthroughs, not screen recordings of a live session.',
+
+    sections: [
+      {
+        id: 'scrape-reviews',
+        sectionTitle: 'Scrape Reviews from HTML',
+        videoLink: {
+          kind: 'file',
+          url: '/media/exp08-part1-sentiment.mp4',
+          title: 'Experiment 08 - Part 1: Scrape Reviews from HTML',
+          description: 'Generated demonstration animation of BeautifulSoup parsing on the synthetic review page. It is not a screen recording.',
+        },
+        description:
+          'Parse a saved HTML file containing product review blocks, extract title, review text and rating for each, and save the results to product_reviews.csv.',
+        blocks: [
+          {
+            type: 'p',
+            text:
+              'BeautifulSoup selects each .review block and pulls out the .review-title, .review-text and .rating elements. Twenty reviews are extracted and written to product_reviews.csv. The input file is listed under Dataset files below.',
+          },
+          {
+            type: 'note',
+            tone: 'info',
+            title: 'Synthetic demonstration data',
+            text:
+              'The twenty reviews in reviews.html are synthetic demonstration data created for this exercise, not live customer reviews. The input file is listed under Dataset files.',
+          },
+        ],
+        code: `from bs4 import BeautifulSoup
+import pandas as pd
+
+# Read the saved HTML file
+with open("reviews.html", "r", encoding="utf-8") as file:
+    html_content = file.read()
+
+soup = BeautifulSoup(html_content, "html.parser")
+
+# Find review sections
+review_blocks = soup.select(".review")
+records = []
+
+for block in review_blocks:
+    review_element = block.select_one(".review-text")
+    rating_element = block.select_one(".rating")
+    title_element = block.select_one(".review-title")
+
+    review = (
+        review_element.get_text(" ", strip=True)
+        if review_element else ""
+    )
+    rating = (
+        rating_element.get_text(" ", strip=True)
+        if rating_element else ""
+    )
+    title = (
+        title_element.get_text(" ", strip=True)
+        if title_element else ""
+    )
+
+    if review:
+        records.append({
+            "title": title,
+            "review": review,
+            "rating": rating
+        })
+
+df = pd.DataFrame(records)
+df.to_csv("product_reviews.csv", index=False, encoding="utf-8-sig")
+
+print(df.head().to_string(index=False))
+print("Total reviews extracted:", len(df))
+print("Saved to product_reviews.csv")`,
+        codeLanguage: 'python',
+        codeFileName: '08a_scrape_reviews.py',
+        output: `          title                                                                                review     rating
+  Great product Excellent quality and very useful product. Delivery was fast and packaging was great. 5 out of 5
+   Poor quality        Poor quality and the product stopped working after 2 days. Very disappointing. 2 out of 5
+   Worth buying                 Good performance and excellent value for money. I would recommend it. 4 out of 5
+ Bad experience             Very bad product. I am disappointed and customer support was not helpful. 1 out of 5
+Excellent value                              Great product with amazing features and a clear display. 5 out of 5
+Total reviews extracted: 20
+Saved to product_reviews.csv`,
+        outputLabel: 'Console output',
+        datasetFiles: [
+          { url: '/datasets/reviews.html', name: 'reviews.html' },
+          { url: '/datasets/product_reviews.csv', name: 'product_reviews.csv' },
+        ],
+      },
+      {
+        id: 'sentiment-classify',
+        sectionTitle: 'Classify Sentiment with VADER',
+        videoLink: {
+          kind: 'file',
+          url: '/media/exp08-part2-sentiment.mp4',
+          title: 'Experiment 08 - Part 2: Classify Sentiment with VADER',
+          description: 'Generated demonstration animation of VADER classification and word-cloud generation. It is not a screen recording.',
+        },
+        description:
+          'Load the extracted reviews, classify each as Positive, Negative or Neutral using VADER compound scores, and generate word clouds for each sentiment class.',
+        blocks: [
+          {
+            type: 'p',
+            text:
+              'VADER\'s polarity intensity scores give a compound value per review. Scores >= 0.05 are Positive, <= -0.05 are Negative, everything else is Neutral. Word clouds are generated for all reviews, positive-only and negative-only subsets.',
+          },
+        ],
+        code: `import pandas as pd
+import matplotlib.pyplot as plt
+from wordcloud import WordCloud
+from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
+
+df = pd.read_csv("product_reviews.csv")
+df["review"] = df["review"].fillna("").astype(str)
+
+analyzer = SentimentIntensityAnalyzer()
+
+def classify_sentiment(text):
+    score = analyzer.polarity_scores(text)["compound"]
+    if score >= 0.05:
+        return "Positive"
+    elif score <= -0.05:
+        return "Negative"
+    return "Neutral"
+
+df["sentiment"] = df["review"].apply(classify_sentiment)
+
+def generate_wordcloud(text, title, filename):
+    if not text.strip():
+        print("No text available for:", title)
+        return
+    cloud = WordCloud(
+        width=1200, height=600, background_color="white",
+        max_words=150, collocations=False
+    ).generate(text)
+    plt.figure(figsize=(12, 6))
+    plt.imshow(cloud, interpolation="bilinear")
+    plt.axis("off")
+    plt.title(title)
+    plt.tight_layout()
+    plt.savefig(filename, dpi=300, bbox_inches="tight")
+    plt.show()
+
+all_text = " ".join(df["review"])
+generate_wordcloud(all_text, "WordCloud - All Reviews", "wordcloud_all.png")
+
+positive_text = " ".join(df.loc[df["sentiment"] == "Positive", "review"])
+generate_wordcloud(positive_text, "WordCloud - Positive Reviews", "wordcloud_positive.png")
+
+negative_text = " ".join(df.loc[df["sentiment"] == "Negative", "review"])
+generate_wordcloud(negative_text, "WordCloud - Negative Reviews", "wordcloud_negative.png")
+
+df.to_csv("product_reviews_analyzed.csv", index=False)
+print(df["sentiment"].value_counts())
+print("WordCloud images saved successfully.")`,
+        codeLanguage: 'python',
+        codeFileName: '08b_sentiment_classify.py',
+        output: `sentiment
+Positive    13
+Negative     6
+Neutral      1
+Name: count, dtype: int64
+WordCloud images saved successfully.`,
+        outputLabel: 'Console output',
+        datasetFiles: [
+          { url: '/datasets/product_reviews.csv', name: 'product_reviews.csv' },
+        ],
+      },
+      {
+        id: 'review-statistics',
+        sectionTitle: 'Review Text Statistics',
+        videoLink: {
+          kind: 'file',
+          url: '/media/exp08-part3-sentiment.mp4',
+          title: 'Experiment 08 - Part 3: Review Text Statistics',
+          description: 'Generated demonstration animation of review-statistics computation and distribution charts. It is not a screen recording.',
+        },
+        description:
+          'Compute word count, character count, numeric count, stopword count and average word length per review, then plot distributions as histograms.',
+        blocks: [
+          {
+            type: 'p',
+            text:
+              'Each review is tokenised and analysed for lexical statistics. NLTK stopwords are used to count function words. Six histogram panels with KDE overlays visualise the distributions.',
+          },
+        ],
+        code: `import re
+import pandas as pd
+import nltk
+import matplotlib.pyplot as plt
+import seaborn as sns
+from nltk.corpus import stopwords
+from collections import Counter
+
+pd.set_option("display.width", 200)
+pd.set_option("display.max_columns", None)
+
+# The browser playground supplies this resource; local Python downloads it once.
+try:
+    stop_words = set(stopwords.words("english"))
+except LookupError:
+    nltk.download("stopwords", quiet=True)
+    stop_words = set(stopwords.words("english"))
+
+df = pd.read_csv("product_reviews.csv")
+df["review"] = df["review"].fillna("").astype(str)
+
+def analyze_review(text):
+    tokens = re.findall(r"\\b[\\w']+\\b", text.lower())
+    words = re.findall(r"\\b[A-Za-z]+\\b", text)
+    numeric_tokens = re.findall(r"\\b\\d+(?:\\.\\d+)?\\b", text)
+
+    stopword_tokens = [
+        token for token in tokens if token in stop_words
+    ]
+
+    return pd.Series({
+        "word_count": len(tokens),
+        "character_count": len(text),
+        "numeric_count": len(numeric_tokens),
+        "stopword_count": len(stopword_tokens),
+        "average_word_length": (
+            sum(len(word) for word in words) / len(words)
+            if words else 0
+        )
+    })
+
+statistics = df["review"].apply(analyze_review)
+df = pd.concat([df, statistics], axis=1)
+df.to_csv("review_statistics.csv", index=False)
+
+columns = [
+    ("stopword_count", "Stopword Count"),
+    ("numeric_count", "Numeric Token Count"),
+    ("word_count", "Word Count"),
+    ("character_count", "Character Count"),
+    ("average_word_length", "Average Word Length")
+]
+
+fig, axes = plt.subplots(3, 2, figsize=(14, 15))
+axes = axes.flatten()
+
+for i, (column, title) in enumerate(columns):
+    sns.histplot(data=df, x=column, kde=True, ax=axes[i], bins=20)
+    axes[i].set_title(title)
+    axes[i].set_xlabel(title)
+    axes[i].set_ylabel("Number of Reviews")
+
+axes[-1].axis("off")
+plt.tight_layout()
+plt.savefig("review_statistics_distributions.png", dpi=300)
+plt.show()
+
+all_tokens = re.findall(r"\\b[\\w']+\\b", " ".join(df["review"]).lower())
+stopword_frequency = Counter(
+    token for token in all_tokens if token in stop_words
+)
+
+print("Top 10 stopwords:")
+print(stopword_frequency.most_common(10))
+print("\\nDescriptive statistics:")
+print(df[["stopword_count", "numeric_count", "word_count", "character_count", "average_word_length"]].describe())`,
+        codeLanguage: 'python',
+        codeFileName: '08c_review_statistics.py',
+        output: `Top 10 stopwords:
+[('and', 14), ('the', 12), ('very', 6), ('is', 6), ('was', 4), ('for', 4), ('i', 4), ('not', 4), ('but', 4), ('it', 3)]
+
+Descriptive statistics:
+       stopword_count  numeric_count  word_count  character_count  average_word_length
+count        20.00000      20.000000   20.000000        20.000000            20.000000
+mean          4.30000       0.150000   10.650000        64.000000             5.081073
+std           1.92217       0.366348    2.207046         9.781831             0.983354
+min           1.00000       0.000000    6.000000        44.000000             4.000000
+25%           3.00000       0.000000    9.750000        57.500000             4.322727
+50%           4.00000       0.000000   11.000000        64.000000             5.000000
+75%           5.00000       0.000000   12.000000        69.500000             5.496154
+max           8.00000       1.000000   15.000000        85.000000             8.000000`,
+        outputLabel: 'Console output',
+        datasetFiles: [
+          { url: '/datasets/product_reviews.csv', name: 'product_reviews.csv' },
+          { url: '/datasets/review_statistics.csv', name: 'review_statistics.csv' },
+        ],
+      },
+      {
+        id: 'nltk-vs-vader',
+        sectionTitle: 'NLTK vs Standalone VADER',
+        videoLink: {
+          kind: 'file',
+          url: '/media/exp08-part4-sentiment.mp4',
+          title: 'Experiment 08 - Part 4: NLTK vs Standalone VADER',
+          description: 'Generated demonstration animation comparing NLTK VADER with standalone vaderSentiment. It is not a screen recording.',
+        },
+        description:
+          'Compare NLTK\'s VADER implementation against the standalone vaderSentiment package on the same set of reviews.',
+        blocks: [
+          {
+            type: 'p',
+            text:
+              'Both analysers are run on each review and their compound scores and sentiment labels are compared side by side. Results are saved to sentiment_analysis_results.csv. The two implementations agreed on all twenty labels.',
+          },
+        ],
+        code: `import pandas as pd
+import nltk
+from nltk.sentiment.vader import SentimentIntensityAnalyzer as NLTKVADER
+from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer as StandaloneVADER
+
+# The browser playground supplies this resource; local Python downloads it once.
+try:
+    nltk_analyzer = NLTKVADER()
+except LookupError:
+    nltk.download("vader_lexicon", quiet=True)
+    nltk_analyzer = NLTKVADER()
+
+vader_analyzer = StandaloneVADER()
+
+df = pd.read_csv("product_reviews.csv")
+df["review"] = df["review"].fillna("").astype(str)
+
+def classify(score):
+    if score >= 0.05:
+        return "Positive"
+    elif score <= -0.05:
+        return "Negative"
+    return "Neutral"
+
+nltk_scores = df["review"].apply(nltk_analyzer.polarity_scores)
+df["nltk_positive"] = nltk_scores.apply(lambda x: x["pos"])
+df["nltk_negative"] = nltk_scores.apply(lambda x: x["neg"])
+df["nltk_neutral"] = nltk_scores.apply(lambda x: x["neu"])
+df["nltk_compound"] = nltk_scores.apply(lambda x: x["compound"])
+
+vader_scores = df["review"].apply(vader_analyzer.polarity_scores)
+df["vader_positive"] = vader_scores.apply(lambda x: x["pos"])
+df["vader_negative"] = vader_scores.apply(lambda x: x["neg"])
+df["vader_neutral"] = vader_scores.apply(lambda x: x["neu"])
+df["vader_compound"] = vader_scores.apply(lambda x: x["compound"])
+
+df["nltk_sentiment"] = df["nltk_compound"].apply(classify)
+df["vader_sentiment"] = df["vader_compound"].apply(classify)
+
+print(df[["review", "nltk_compound", "nltk_sentiment", "vader_compound", "vader_sentiment"]].head(10).to_string(index=False))
+
+print("\\nNLTK sentiment distribution:")
+print(df["nltk_sentiment"].value_counts())
+
+print("\\nStandalone VADER sentiment distribution:")
+print(df["vader_sentiment"].value_counts())
+
+df.to_csv("sentiment_analysis_results.csv", index=False)
+print("\\nResults saved to sentiment_analysis_results.csv")`,
+        codeLanguage: 'python',
+        codeFileName: '08d_nltk_vs_vader.py',
+        output: `                                                                               review  nltk_compound nltk_sentiment  vader_compound vader_sentiment
+Excellent quality and very useful product. Delivery was fast and packaging was great.         0.8999       Positive          0.8999        Positive
+       Poor quality and the product stopped working after 2 days. Very disappointing.        -0.8173       Negative         -0.8173        Negative
+                Good performance and excellent value for money. I would recommend it.         0.8885       Positive          0.8885        Positive
+            Very bad product. I am disappointed and customer support was not helpful.        -0.7597       Negative         -0.7597        Negative
+                             Great product with amazing features and a clear display.         0.8885       Positive          0.8885        Positive
+           The product is slow and the battery is terrible. It does not last 3 hours.        -0.4767       Negative         -0.4767        Negative
+                          Works well for daily use and the build quality feels solid.         0.4019       Positive          0.4019        Positive
+                       The product is okay, but the price is high for these features.         0.1154       Positive          0.1154        Positive
+                 Very good experience. The item arrived in 1 day and works perfectly.         0.8122       Positive          0.8122        Positive
+              The item was broken on arrival. I returned it and had a bad experience.        -0.7650       Negative         -0.7650        Negative
+
+NLTK sentiment distribution:
+nltk_sentiment
+Positive    13
+Negative     6
+Neutral      1
+Name: count, dtype: int64
+
+Standalone VADER sentiment distribution:
+vader_sentiment
+Positive    13
+Negative     6
+Neutral      1
+Name: count, dtype: int64
+
+Results saved to sentiment_analysis_results.csv`,
+        outputLabel: 'Console output',
+        datasetFiles: [
+          { url: '/datasets/product_reviews.csv', name: 'product_reviews.csv' },
+          { url: '/datasets/sentiment_analysis_results.csv', name: 'sentiment_analysis_results.csv' },
+        ],
+      },
+      {
+        id: 'sentiment-scatter',
+        sectionTitle: 'Sentiment Intensity Scatter Plot',
+        videoLink: {
+          kind: 'file',
+          url: '/media/exp08-part5-sentiment.mp4',
+          title: 'Experiment 08 - Part 5: Sentiment Intensity Scatter Plot',
+          description: 'Generated demonstration animation of the VADER sentiment-intensity scatter plot. It is not a screen recording.',
+        },
+        description:
+          'Plot each review\'s VADER compound score against its review index, coloured by sentiment class, with threshold lines for Positive and Negative.',
+        blocks: [
+          {
+            type: 'p',
+            text:
+              'The sentiment analysis results are reloaded and each review is plotted as a point on a scatter chart. The green dashed line marks the Positive threshold (0.05); the red dashed line marks Negative (-0.05).',
+          },
+        ],
+        code: `import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+df = pd.read_csv("sentiment_analysis_results.csv")
+
+df["vader_compound"] = pd.to_numeric(df["vader_compound"], errors="coerce")
+df = df.dropna(subset=["vader_compound"]).reset_index(drop=True)
+
+df["review_index"] = range(1, len(df) + 1)
+
+palette = {
+    "Positive": "green",
+    "Negative": "red",
+    "Neutral": "gray"
+}
+
+plt.figure(figsize=(14, 7))
+
+sns.scatterplot(
+    data=df,
+    x="review_index",
+    y="vader_compound",
+    hue="vader_sentiment",
+    palette=palette,
+    s=70,
+    alpha=0.8
+)
+
+plt.axhline(y=0.05, color="green", linestyle="--", label="Positive threshold")
+plt.axhline(y=-0.05, color="red", linestyle="--", label="Negative threshold")
+plt.axhline(y=0, color="black", linestyle=":", label="Neutral reference")
+
+plt.ylim(-1.05, 1.05)
+plt.xlabel("Review Index")
+plt.ylabel("VADER Compound Sentiment Score")
+plt.title("Sentiment Intensity of Product Reviews")
+plt.legend(loc="best")
+plt.grid(alpha=0.25)
+plt.tight_layout()
+
+plt.savefig("sentiment_intensity_scatter.png", dpi=300)
+plt.show()
+
+print("Scatter intensity plot saved successfully.")`,
+        codeLanguage: 'python',
+        codeFileName: '08e_sentiment_scatter.py',
+        output: `Scatter intensity plot saved successfully.`,
+        outputLabel: 'Console output',
+        datasetFiles: [
+          { url: '/datasets/sentiment_analysis_results.csv', name: 'sentiment_analysis_results.csv' },
+        ],
+      },
+    ],
+
+    summary: [
+      'This experiment extracted twenty synthetic product reviews from HTML with BeautifulSoup, classified each with VADER sentiment analysis, and produced word clouds, statistical histograms and a sentiment intensity scatter plot.',
+      'Of the 20 reviews, 13 were classified Positive, 6 Negative and 1 Neutral. NLTK and standalone VADER produced identical labels and compound scores. The single Neutral review is the one whose compound score fell inside the -0.05 to 0.05 band.',
+      'Lexical statistics showed reviews averaging 10.65 words and 64.0 characters, with a mean of 4.30 stopword tokens and 0.15 numeric tokens per review. These figures describe the demonstration set only; they are not estimates for real customer reviews.',
+    ],
+    takeaways: [
+      'VADER compound scores map to Positive / Negative / Neutral bands using fixed thresholds',
+      'Word clouds reveal the dominant terms in each sentiment class',
+      'Review-length statistics help characterise the text corpus',
+      'Synthetic data can exercise a pipeline but cannot support claims about real customers',
+    ],
+    references: [
+      {
+        label: 'Beautiful Soup documentation',
+        url: 'https://www.crummy.com/software/BeautifulSoup/bs4/doc/',
+        kind: 'link',
+      },
+      {
+        label: 'vaderSentiment - GitHub',
+        url: 'https://github.com/cjhutto/vaderSentiment',
+        kind: 'github',
+      },
+      {
+        label: 'Hutto & Gilbert (2014), VADER - DOI',
+        url: 'https://doi.org/10.1609/icwsm.v8i1.14550',
+        kind: 'link',
+      },
+      {
+        label: 'NLTK sentiment analysis how-to',
+        url: 'https://www.nltk.org/howto/sentiment.html',
+        kind: 'link',
+      },
+      {
+        label: 'WordCloud documentation',
+        url: 'https://amueller.github.io/word_cloud/',
+        kind: 'link',
+      },
+      {
+        label: 'NLTK documentation',
+        url: 'https://www.nltk.org/',
+        kind: 'link',
+      },
+    ],
+  },
+
+  /* ==================================================================== 09 */
+{
+    id: 'exp-09',
+    experimentNumber: 9,
+    experimentName: 'Customer Segmentation with K-Means',
+    shortName: 'Customer Segmentation',
+    tagline: 'Cluster marketing campaign customers by spending behaviour using K-Means.',
+    previewVideo: '/media/exp09-part1-customer-segmentation.mp4',
+    previewPoster: '/media/lesson-detail.jpg',
+    youtubeVideo: null,
+    youtubeVideoId: null,
+    youtubeLink: null,
+    githubLink: null,
+    tags: ['clustering', 'k-means', 'unsupervised', 'scikit-learn', 'segmentation'],
+
+    overview: {
+      lead:
+        'Unsupervised learning finds structure without labels. This experiment loads a marketing campaign dataset, standardises spending features, uses the elbow method and silhouette score to inspect candidate cluster counts, then assigns each customer to a segment and profiles the segments by mean spend.',
+      aim:
+        'To segment marketing-campaign customers with K-Means on income and product spending, choosing the number of clusters with inertia and silhouette diagnostics.',
+      theory: [
+        'K-Means partitions observations into k clusters by repeatedly assigning each point to the nearest centroid and moving each centroid to the mean of its assigned points. It minimises within-cluster squared distance, reported as inertia, so inertia always falls as k grows and cannot choose k by itself.',
+        'The silhouette score compares each point\'s average distance to its own cluster with its average distance to the nearest other cluster. Scores range from -1 to 1, and a higher value indicates better-separated clusters. It is used here as the primary choice of k, with the elbow plot as supporting evidence.',
+        'The seven features are measured in different units, so StandardScaler centres and scales them before clustering; otherwise income would dominate spending counts. Missing Income values are replaced with the median, and extreme values are clipped at the 1st and 99th percentiles. These are documented preprocessing choices, not neutral facts.',
+      ],
+      prerequisites: [
+        'Python 3.10 or newer for local work.',
+        'Familiarity with pandas and basic unsupervised-learning concepts.',
+        'marketing_campaign.csv is supplied with the experiment and is tab-separated.',
+      ],
+      localSetup: {
+        intro:
+          'Optional. The browser playground already supplies the packages and data file, so use these steps only when running the experiment locally.',
+        steps: [
+          {
+            text: 'Install Python 3.10 or newer, then install the packages used in this experiment:',
+            code: 'pip install pandas scikit-learn matplotlib seaborn',
+          },
+          {
+            text:
+              'Download exp09-kmeans.zip and keep marketing_campaign.csv beside your script. The file is tab-separated and is read with sep="\\t".',
+          },
+        ],
+      },
+      procedure: [
+        'Read marketing_campaign.csv with sep="\\t" and confirm its shape and columns.',
+        'Select Income and the six product-spending columns.',
+        'Impute missing values with the median and clip extreme values at the 1st and 99th percentiles.',
+        'Standardise the features, then run K-Means for k = 2 to 7 and record inertia and silhouette scores.',
+        'Choose the k with the highest silhouette score, fit the final model and profile each segment.',
+        'Save the segment assignments, the segment summary and the two charts.',
+      ],
+      result:
+        'The file contains 2,240 customers and 29 columns. The highest silhouette score was at k = 2 (0.4811); the scores for k = 3 to 7 were 0.3970, 0.3683, 0.3406, 0.3423 and 0.2687. Segment 0 contains 1,476 customers with mean income 41,244.22, and segment 1 contains 764 customers with mean income 73,453.89. Segment 1 also has much higher mean spending on wine (610.02 vs 145.50) and meat (396.75 vs 48.00).',
+      dataset: {
+        name: 'marketing_campaign.csv',
+        description:
+          'Tab-separated marketing campaign records: 29 columns and 2,240 customer rows, with 24 missing Income values and no duplicate customer IDs. The experiment uses Income plus spending on wines, fruits, meat, fish, sweets and gold. The file is supplied with the experiment.',
+        source: {
+          label: 'Kaggle - Marketing Campaign (Rodolfo Saldanha)',
+          url: 'https://www.kaggle.com/datasets/rodsaldanha/arketing-campaign',
+        },
+        fields: [
+          { name: 'Income', type: 'float', note: 'Customer yearly income; 24 missing values' },
+          { name: 'MntWines', type: 'integer', note: 'Spending on wines' },
+          { name: 'MntFruits', type: 'integer', note: 'Spending on fruits' },
+          { name: 'MntMeatProducts', type: 'integer', note: 'Spending on meat products' },
+          { name: 'MntFishProducts', type: 'integer', note: 'Spending on fish products' },
+          { name: 'MntSweetProducts', type: 'integer', note: 'Spending on sweet products' },
+          { name: 'MntGoldProds', type: 'integer', note: 'Spending on gold products' },
+        ],
+      },
+      highlights: [
+        'Standardise features with StandardScaler before clustering',
+        'Use inertia and silhouette score to inspect candidate values of k',
+        'Assign each customer to a Customer_Segment',
+        'Profile segments by mean spending per category',
+      ],
+      outcomes: [
+        'Run K-Means clustering on real customer data',
+        'Choose k with elbow and silhouette diagnostics',
+        'Interpret segment profiles from cluster means',
+        'State preprocessing choices and dataset licence limits',
+      ],
+      tools: ['Python 3.10+', 'pandas', 'scikit-learn', 'matplotlib', 'seaborn'],
+    },
+
+    experimentFile: {
+      url: '/downloads/exp09-kmeans.zip',
+      name: 'exp09-kmeans.zip',
+    },
+    datasetFile: {
+      url: '/datasets/marketing_campaign.csv',
+      name: 'marketing_campaign.csv',
+    },
+    videoDisclosure:
+      'The part video is a generated demonstration built from the notebook code and the captured console output. It is an animated walkthrough, not a screen recording of a live session.',
+
+    sections: [
+      {
+        id: 'kmeans-clustering',
+        sectionTitle: 'K-Means Customer Segmentation',
+        videoLink: {
+          kind: 'file',
+          url: '/media/exp09-part1-customer-segmentation.mp4',
+          title: 'Experiment 09 - Part 1: K-Means Customer Segmentation',
+          description: 'Generated demonstration animation of K-Means clustering with elbow and silhouette analysis. It is not a screen recording.',
+        },
+        description:
+          'Load the marketing campaign data, clean and scale the spending features, run K-Means for k=2..7, select the best k, assign segments and print a per-segment spending summary.',
+        blocks: [
+          {
+            type: 'p',
+            text:
+              'The tab-separated marketing campaign file is loaded and seven features are isolated. Missing values are filled with the median, extreme values are clipped, and StandardScaler centres and scales the data. K-Means is run for each k from 2 to 7, inertia and silhouette score are recorded, and the k with the largest silhouette score is used for the final model.',
+          },
+          {
+            type: 'note',
+            tone: 'info',
+            title: 'Tab-separated input and dataset licence',
+            text:
+              'marketing_campaign.csv is tab-separated, so it must be read with sep="\\t". The Kaggle dataset is used for non-commercial teaching with attribution to O. Parr-Rud (SAS Institute, 2014); its licence is listed as "Other (specified in description)".',
+          },
+        ],
+        code: `import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+from sklearn.preprocessing import StandardScaler
+from sklearn.cluster import KMeans
+from sklearn.metrics import silhouette_score
+
+pd.set_option("display.width", 200)
+pd.set_option("display.max_columns", None)
+
+df = pd.read_csv("marketing_campaign.csv", sep="\\t")
+
+features = [
+    "Income", "MntWines", "MntFruits", "MntMeatProducts",
+    "MntFishProducts", "MntSweetProducts", "MntGoldProds"
+]
+
+data = df[features].copy()
+data = data.fillna(data.median())
+data = data.clip(lower=data.quantile(0.01), upper=data.quantile(0.99), axis=1)
+
+scaler = StandardScaler()
+X = scaler.fit_transform(data)
+
+inertias = []
+scores = []
+
+for k in range(2, 8):
+    model = KMeans(n_clusters=k, random_state=42, n_init=10)
+    labels = model.fit_predict(X)
+    inertias.append(model.inertia_)
+    scores.append(silhouette_score(X, labels))
+
+plt.figure(figsize=(8, 5))
+plt.plot(range(2, 8), inertias, marker="o")
+plt.xlabel("Number of Clusters (K)")
+plt.ylabel("Inertia")
+plt.title("Elbow Method")
+plt.tight_layout()
+plt.savefig("elbow_method.png", dpi=300)
+plt.show()
+
+print("Silhouette scores:", {
+    k: round(score, 4) for k, score in zip(range(2, 8), scores)
+})
+
+best_k = list(range(2, 8))[scores.index(max(scores))]
+print("Best k:", best_k)
+
+kmeans = KMeans(n_clusters=best_k, random_state=42, n_init=10)
+df["Customer_Segment"] = kmeans.fit_predict(X)
+
+summary = df.groupby("Customer_Segment")[features].mean().round(2)
+print("\\nCustomer Segment Summary:")
+print(summary)
+
+print("\\nCustomers per segment:")
+print(df["Customer_Segment"].value_counts().sort_index())
+
+plt.figure(figsize=(10, 6))
+sns.scatterplot(
+    data=df, x="Income", y="MntWines", hue="Customer_Segment", palette="Set2"
+)
+plt.title("Customer Segments by Income and Wine Spending")
+plt.tight_layout()
+plt.savefig("customer_segments_scatter.png", dpi=300)
+plt.show()
+
+df.to_csv("customer_segments.csv", index=False)
+summary.to_csv("segment_summary.csv")`,
+        codeLanguage: 'python',
+        codeFileName: '09_kmeans_segmentation.py',
+        output: `Silhouette scores: {2: 0.4811, 3: 0.397, 4: 0.3683, 5: 0.3406, 6: 0.3423, 7: 0.2687}
+Best k: 2
+
+Customer Segment Summary:
+                    Income  MntWines  MntFruits  MntMeatProducts  MntFishProducts  MntSweetProducts  MntGoldProds
+Customer_Segment                                                                                                 
+0                 41244.22    145.50       7.42            48.00            10.51              7.35         25.19
+1                 73453.89    610.02      62.77           396.75            89.71             65.16         80.40
+
+Customers per segment:
+Customer_Segment
+0    1476
+1     764
+Name: count, dtype: int64`,
+        outputLabel: 'Console output',
+        datasetFiles: [
+          { url: '/datasets/marketing_campaign.csv', name: 'marketing_campaign.csv' },
+          { url: '/datasets/segment_summary.csv', name: 'segment_summary.csv' },
+          { url: '/datasets/elbow_method.png', name: 'elbow_method.png' },
+          { url: '/datasets/customer_segments_scatter.png', name: 'customer_segments_scatter.png' },
+        ],
+      },
+    ],
+
+    summary: [
+      'This experiment applied K-Means clustering to 2,240 marketing-campaign customers. Seven income and spending features were median-imputed where necessary, clipped at the 1st and 99th percentiles, and standardised before clustering.',
+      'The silhouette score was highest at k = 2 (0.4811), so two segments were used. Segment 0 contains 1,476 customers with mean income 41,244.22 and relatively low spending. Segment 1 contains 764 customers with mean income 73,453.89 and much higher mean spending, including 610.02 on wine and 396.75 on meat.',
+      'The result is a descriptive segmentation of this 2020 Kaggle dataset, not a causal claim about customers or a validated marketing strategy. The licence is listed as "Other (specified in description)" and the dataset acknowledges O. Parr-Rud (SAS Institute, 2014).',
+    ],
+    takeaways: [
+      'Always scale features before K-Means - distance-based methods are scale-sensitive',
+      'Inertia falls as k rises; silhouette score is used to choose among candidate values',
+      'Cluster means reveal the business meaning of each segment',
+      'Imputation, clipping and the chosen k all shape the result and must be stated',
+    ],
+    references: [
+      {
+        label: 'Kaggle - Marketing Campaign dataset',
+        url: 'https://www.kaggle.com/datasets/rodsaldanha/arketing-campaign',
+        kind: 'link',
+      },
+      {
+        label: 'scikit-learn - KMeans',
+        url: 'https://scikit-learn.org/stable/modules/generated/sklearn.cluster.KMeans.html',
+        kind: 'link',
+      },
+      {
+        label: 'scikit-learn - silhouette_score',
+        url: 'https://scikit-learn.org/stable/modules/generated/sklearn.metrics.silhouette_score.html',
+        kind: 'link',
+      },
+      {
+        label: 'scikit-learn - StandardScaler',
+        url: 'https://scikit-learn.org/stable/modules/generated/sklearn.preprocessing.StandardScaler.html',
+        kind: 'link',
+      },
+    ],
+  },
+
+  /* ==================================================================== 10 */
+{
+    id: 'exp-10',
+    experimentNumber: 10,
+    experimentName: 'Emotion Detection from Text',
+    shortName: 'Emotion Detection',
+    tagline: 'Classify short text into emotions with TF-IDF and logistic regression.',
+    previewVideo: '/media/exp10-part1-emotion-detection.mp4',
+    previewPoster: '/media/lesson-detail.jpg',
+    youtubeVideo: null,
+    youtubeVideoId: null,
+    youtubeLink: null,
+    githubLink: null,
+    tags: ['nlp', 'classification', 'tf-idf', 'logistic regression', 'emotion'],
+
+    overview: {
+      lead:
+        'Text classification maps short sentences to emotion labels. This experiment builds a pipeline that vectorises text with TF-IDF n-grams and classifies with logistic regression, then tests the model on sample inputs and reports accuracy and a classification report.',
+      aim:
+        'To build and evaluate a TF-IDF plus logistic-regression pipeline that assigns one of six emotion labels to short sentences.',
+      theory: [
+        'TF-IDF converts text into numeric features. Term frequency rewards words that occur in a document, while inverse document frequency down-weights words that occur in many documents. A bigram range lets the model use short word pairs as well as single words.',
+        'Logistic regression estimates a probability for each class and predicts the class with the highest score. In a scikit-learn Pipeline, the vectoriser is fitted only on the training split, which keeps the test data out of feature construction.',
+        'A stratified train/test split preserves the class proportions. With eighteen sentences and a 33% test split, only six sentences are held out - one per emotion - so each test sentence moves accuracy by 16.67 percentage points. The reported 33.33% describes this tiny demonstration set and is not evidence of general emotion-recognition performance.',
+      ],
+      prerequisites: [
+        'Python 3.10 or newer for local work.',
+        'Familiarity with pandas and basic text-classification concepts.',
+        'No external dataset is required; the eighteen labelled sentences are embedded in the script.',
+      ],
+      localSetup: {
+        intro:
+          'Optional. The browser playground already supplies the packages, so use these steps only when running the experiment locally.',
+        steps: [
+          {
+            text: 'Install Python 3.10 or newer, then install the packages used in this experiment:',
+            code: 'pip install pandas scikit-learn',
+          },
+          {
+            text:
+              'No dataset download is needed. The script embeds its eighteen labelled sentences; emotion_sentences.csv is supplied only so the records can be inspected.',
+          },
+        ],
+      },
+      procedure: [
+        'Build the eighteen-sentence dataset with six emotion labels.',
+        'Split the data into training and test sets with stratification and a fixed random seed.',
+        'Fit a Pipeline containing TfidfVectorizer and LogisticRegression.',
+        'Predict the test set and print accuracy plus the per-class classification report.',
+        'Classify three new sentences and map each predicted label to an emoji.',
+      ],
+      result:
+        'The model reached 33.33% accuracy on six held-out sentences. The classification report shows that love was predicted perfectly for its single test sentence, while the other classes were mostly missed. The sample inputs were classified as love ("I am happy to see you"), sadness ("I feel lonely today") and fear ("I love my family"); the last two predictions demonstrate how unreliable a model trained on eighteen sentences is.',
+      dataset: {
+        name: 'emotion_sentences.csv',
+        description:
+          'Eighteen short sentences hand-labelled with six emotions: happy, sadness, anger, fear, love and surprise, with three sentences per label. The script embeds the same records in a Python dictionary; the CSV is supplied so the data can be inspected without running the notebook.',
+        fields: [
+          { name: 'text', type: 'string', note: 'Input sentence' },
+          { name: 'emotion', type: 'string', note: 'One of: happy, sadness, anger, fear, love, surprise' },
+        ],
+      },
+      highlights: [
+        'Build a scikit-learn Pipeline with TF-IDF and LogisticRegression',
+        'Use a stratified train/test split',
+        'Report accuracy, precision, recall and F1-score per class',
+        'Map predicted emotions to emojis for display',
+      ],
+      outcomes: [
+        'Train a text classifier on labelled sentence data',
+        'Interpret a classification report for multi-class output',
+        'Predict emotion from new input text',
+        'Recognise the limits of an eighteen-sentence training set',
+      ],
+      tools: ['Python 3.10+', 'pandas', 'scikit-learn'],
+    },
+
+    experimentFile: {
+      url: '/downloads/exp10-emotion.zip',
+      name: 'exp10-emotion.zip',
+    },
+    datasetFile: {
+      url: '/datasets/emotion_sentences.csv',
+      name: 'emotion_sentences.csv',
+    },
+    videoDisclosure:
+      'The part video is a generated demonstration built from the notebook code and the captured console output. It is an animated walkthrough, not a screen recording of a live session.',
+
+    sections: [
+      {
+        id: 'emotion-classification',
+        sectionTitle: 'Emotion Classification',
+        videoLink: {
+          kind: 'file',
+          url: '/media/exp10-part1-emotion-detection.mp4',
+          title: 'Experiment 10 - Part 1: Emotion Classification',
+          description: 'Generated demonstration animation of the TF-IDF and logistic-regression emotion classifier. It is not a screen recording.',
+        },
+        description:
+          'Embed eighteen labelled sentences, split into train/test with stratification, fit a TF-IDF plus logistic-regression pipeline, evaluate on the held-out set, and detect emotion in three sample inputs.',
+        blocks: [
+          {
+            type: 'p',
+            text:
+              'The training data is embedded in code: eighteen sentences across six emotions. A Pipeline chains TfidfVectorizer (unigram and bigram range) with LogisticRegression. The model is evaluated with accuracy_score and classification_report, then used to classify three new sentences, each paired with a relevant emoji.',
+          },
+          {
+            type: 'note',
+            tone: 'warning',
+            title: 'Small-sample limitation',
+            text:
+              'Six test sentences are far too few to estimate generalisation. The 33.33% accuracy and the sample predictions are shown exactly as produced so the limitation is visible; they are not a claim that the classifier works on arbitrary text.',
+          },
+        ],
+        code: `import pandas as pd
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import Pipeline
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import accuracy_score, classification_report
+
+data = {
+    "text": [
+        "I am very happy today", "This is a wonderful day", "I feel cheerful and excited",
+        "I am sad and lonely", "I feel very disappointed", "I miss my family so much",
+        "I am angry with you", "This makes me furious", "I hate this situation",
+        "I am scared of the dark", "I am afraid of losing", "I feel nervous and frightened",
+        "I love you so much", "You mean everything to me", "I adore spending time with you",
+        "Wow this is unbelievable", "I did not expect this surprise", "What an amazing unexpected gift"
+    ],
+    "emotion": [
+        "happy", "happy", "happy",
+        "sadness", "sadness", "sadness",
+        "anger", "anger", "anger",
+        "fear", "fear", "fear",
+        "love", "love", "love",
+        "surprise", "surprise", "surprise"
+    ]
+}
+
+df = pd.DataFrame(data)
+
+X_train, X_test, y_train, y_test = train_test_split(
+    df["text"], df["emotion"],
+    test_size=0.33, random_state=42, stratify=df["emotion"]
+)
+
+model = Pipeline([
+    ("tfidf", TfidfVectorizer(ngram_range=(1, 2))),
+    ("classifier", LogisticRegression(max_iter=1000))
+])
+
+model.fit(X_train, y_train)
+
+predictions = model.predict(X_test)
+print("Test Accuracy:", round(accuracy_score(y_test, predictions) * 100, 2), "%")
+print("\\nClassification Report:")
+print(classification_report(y_test, predictions, zero_division=0))
+
+emoji_map = {
+    "happy": "😊", "sadness": "😢", "anger": "😠",
+    "fear": "😨", "love": "❤️", "surprise": "😲"
+}
+
+def detect_emotion(text):
+    emotion = model.predict([text])[0]
+    emoji = emoji_map[emotion]
+    print("Input Text:", text)
+    print("Detected Emotion:", emotion)
+    print("Relevant Emoji:", emoji)
+
+detect_emotion("I am happy to see you")
+detect_emotion("I feel lonely today")
+detect_emotion("I love my family")`,
+        codeLanguage: 'python',
+        codeFileName: '10_emotion_detection.py',
+        output: `Test Accuracy: 33.33 %
+
+Classification Report:
+              precision    recall  f1-score   support
+
+       anger       0.00      0.00      0.00         1
+        fear       0.33      1.00      0.50         1
+       happy       0.00      0.00      0.00         1
+        love       1.00      1.00      1.00         1
+     sadness       0.00      0.00      0.00         1
+    surprise       0.00      0.00      0.00         1
+
+    accuracy                           0.33         6
+   macro avg       0.22      0.33      0.25         6
+weighted avg       0.22      0.33      0.25         6
+
+Input Text: I am happy to see you
+Detected Emotion: love
+Relevant Emoji: ❤️
+Input Text: I feel lonely today
+Detected Emotion: sadness
+Relevant Emoji: 😢
+Input Text: I love my family
+Detected Emotion: fear
+Relevant Emoji: 😨`,
+        outputLabel: 'Console output',
+        datasetFiles: [
+          { url: '/datasets/emotion_sentences.csv', name: 'emotion_sentences.csv' },
+        ],
+      },
+    ],
+
+    summary: [
+      'This experiment built a text classification pipeline that maps short sentences to six emotion labels using TF-IDF vectorisation and logistic regression.',
+      'With eighteen training sentences and a 33% test split, the model achieved 33.33% accuracy on six test observations. That is two correct predictions out of six; the small sample makes the figure highly variable and unsuitable as an estimate of real-world performance.',
+      'Sample predictions map "I am happy to see you" to love (❤️), "I feel lonely today" to sadness (😢) and "I love my family" to fear (😨). The second and third predictions are wrong for their obvious meanings, which illustrates the limitation directly rather than hiding it.',
+    ],
+    takeaways: [
+      'TF-IDF n-grams capture word combinations that single words miss',
+      'A scikit-learn Pipeline keeps vectorisation and modelling together',
+      'Stratification preserves class proportions in a small split',
+      'Eighteen sentences are not enough for a general emotion classifier',
+    ],
+    references: [
+      {
+        label: 'scikit-learn - Text feature extraction',
+        url: 'https://scikit-learn.org/stable/modules/feature_extraction.html',
+        kind: 'link',
+      },
+      {
+        label: 'scikit-learn - LogisticRegression',
+        url: 'https://scikit-learn.org/stable/modules/generated/sklearn.linear_model.LogisticRegression.html',
+        kind: 'link',
+      },
+      {
+        label: 'scikit-learn - train_test_split',
+        url: 'https://scikit-learn.org/stable/modules/generated/sklearn.model_selection.train_test_split.html',
+        kind: 'link',
+      },
+      {
+        label: 'scikit-learn - Pipeline',
+        url: 'https://scikit-learn.org/stable/modules/generated/sklearn.pipeline.Pipeline.html',
+        kind: 'link',
+      },
+    ],
+  }
 ]
 
 /* ========================================================================== */

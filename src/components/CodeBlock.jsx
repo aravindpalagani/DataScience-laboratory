@@ -115,6 +115,7 @@ export default function CodeBlock({
   code,
   language: initialLanguage = 'python',
   fileName,
+  files = [],
 }) {
   /*
    * experiment/part are optional. Passed, this block is editable and carries the
@@ -197,7 +198,7 @@ export default function CodeBlock({
      * download pandas or SciPy reports the wait instead of appearing to hang. It adds
      * no new control and no new styling; the result still replaces it when it arrives.
      */
-    const result = await runPython(text, setOutput)
+    const result = await runPython(text, setOutput, files)
 
     if (result.ok) {
       setOutput(result.output === '' ? '(The program produced no output.)' : result.output)
@@ -206,7 +207,7 @@ export default function CodeBlock({
       setOutput(result.error || 'The program failed.')
       setRunState('error')
     }
-  }, [text, language, runnable])
+  }, [text, language, runnable, files])
 
   /**
    * Compile: a genuine parse of what is in the editor right now.

@@ -48,42 +48,136 @@
   margin-inline: auto;
 }
 
-/* ---- two-column body: content + student card ---- */
-.home-body {
+/* ---- hero section ----
+   Left: the original headline, description, calls to action and counts.
+   Right: the existing student ID card. The search remains a separate section
+   below the hero. */
+.hero {
+  margin-bottom: var(--sp-10);
+  padding-top: var(--sp-4);
+}
+
+/*
+ * The grid belongs to the element that actually holds the two columns. It used
+ * to sit on `.hero`, whose only child was `.hero__inner`; the copy and visual
+ * then stacked inside the first column and the second column stayed empty.
+ */
+.hero__inner {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--sp-8);
   align-items: start;
 }
 
-/* Desktop: student ID card becomes a sticky right-hand panel. */
 @media (min-width: 1024px) {
-  .home-body {
-    grid-template-columns: minmax(0, 1fr) 21.5rem;
-    gap: var(--sp-6);
+  .hero__inner {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: var(--sp-10);
+    align-items: center;
   }
 }
 
-.home-main {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-5);
-}
-
-.home-aside {
-  min-width: 0;
+.hero__copy {
   display: flex;
   flex-direction: column;
   gap: var(--sp-4);
+  min-width: 0;
 }
 
-/* Sticky only where there is room for it. */
+.hero__eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: var(--tracking-eyebrow);
+  text-transform: uppercase;
+  color: var(--mbu-red-600);
+}
+
+.hero__title {
+  font-family: var(--font-display);
+  font-size: var(--fs-4xl);
+  font-weight: 700;
+  line-height: var(--lh-tight);
+  letter-spacing: -0.02em;
+  color: var(--ink-900);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 @media (min-width: 1024px) {
-  .home-aside {
-    position: sticky;
-    top: calc(var(--header-h) + var(--context-h) + var(--sp-5));
+  .hero__title {
+    font-size: clamp(2.5rem, 2rem + 3vw, 4rem);
   }
+}
+
+.hero__description {
+  font-size: var(--fs-lg);
+  line-height: var(--lh-relaxed);
+  color: var(--ink-600);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.hero__actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+@media (min-width: 640px) {
+  .hero__actions {
+    flex-direction: row;
+  }
+}
+
+.hero__stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-6);
+  margin-top: var(--sp-6);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--line);
+}
+
+.hero__stat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.hero__stat__value {
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  color: var(--ink-900);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.hero__stat__label {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: var(--tracking-eyebrow);
+  text-transform: uppercase;
+  color: var(--ink-500);
+  overflow-wrap: anywhere;
+}
+
+/* ---- hero student card ----
+   The existing ID card occupies the right-hand column that previously held the
+   graph. It keeps its own width, so it stays card-sized on wide screens instead
+   of stretching to fill the column. */
+.hero__student {
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+  width: 100%;
+}
+
+.hero__student .id-card {
+  width: 100%;
+  max-width: 24rem;
 }
 
 /* ---- stat strip under the search ---- */
@@ -522,6 +616,107 @@
   line-height: var(--lh-snug);
 }
 
+/* ---- optional local setup disclosure ---- */
+.setup__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  cursor: pointer;
+  list-style: none;
+}
+
+.setup__summary::-webkit-details-marker {
+  display: none;
+}
+
+.setup__summary:focus-visible {
+  outline: 2px solid var(--mbu-red);
+  outline-offset: 4px;
+  border-radius: var(--r-xs);
+}
+
+.setup__summary-main {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+}
+
+.setup__icon {
+  flex: none;
+  margin-top: 0.125rem;
+  color: var(--mbu-red-600);
+}
+
+.setup__title {
+  display: block;
+  font-size: var(--fs-md);
+  font-weight: 700;
+  color: var(--ink-900);
+}
+
+.setup__sub {
+  display: block;
+  margin-top: 0.125rem;
+  font-size: var(--fs-sm);
+  color: var(--ink-500);
+}
+
+.setup__chevron {
+  flex: none;
+  color: var(--ink-400);
+  transition: transform var(--dur-2) var(--ease-out);
+}
+
+.setup__details[open] .setup__chevron {
+  transform: rotate(180deg);
+}
+
+.setup__body {
+  margin-top: var(--sp-4);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--line-soft);
+}
+
+.setup__intro {
+  font-size: var(--fs-sm);
+  color: var(--ink-600);
+  line-height: var(--lh-normal);
+}
+
+.setup__steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  margin: var(--sp-3) 0 0;
+  padding-left: 1.25rem;
+}
+
+.setup__steps li {
+  padding-left: var(--sp-1);
+  font-size: var(--fs-sm);
+  color: var(--ink-700);
+  line-height: var(--lh-normal);
+}
+
+.setup__steps li::marker {
+  color: var(--mbu-red-600);
+  font-weight: 700;
+}
+
+.setup__code {
+  margin: var(--sp-2) 0 0;
+  padding: var(--sp-2) var(--sp-3);
+  overflow-x: auto;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-xs);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--ink-800);
+  white-space: pre;
+}
+
 /* ---- summary panel ---- */
 .summary {
   position: relative;
@@ -879,6 +1074,175 @@
   grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr));
   align-items: start;
   margin-top: var(--sp-6);
+}
+
+/* The Projects page features a single project, so the grid is one full-width
+   column rather than the auto-fill card grid used elsewhere. */
+.module-grid--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* ================================================================== *
+   Featured project
+   ------------------------------------------------------------------
+   The card is the existing .card with the existing .card--pad padding.
+   Only the internal split, the feature panel and the repository footer
+   are new, so the project reads as part of the page rather than as a
+   separate surface.
+   ================================================================== */
+.project-card__layout {
+  display: grid;
+  gap: var(--sp-6);
+  min-width: 0;
+}
+
+.project-card__main {
+  min-width: 0;
+}
+
+/* The two status badges must wrap on a narrow card rather than crowd the
+   right edge; on desktop they still sit at opposite ends. */
+.project-card .card__head {
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-3);
+}
+
+.project-card__title {
+  margin-bottom: var(--sp-2);
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  text-transform: none;
+  color: var(--ink-900);
+}
+
+.project-card__tech {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-top: var(--sp-4);
+}
+
+.project-card__side {
+  min-width: 0;
+  padding: var(--sp-4) var(--sp-5);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+
+.project-card__side-label {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: var(--tracking-eyebrow);
+  text-transform: uppercase;
+  color: var(--ink-400);
+}
+
+.project-card__side .rich__list {
+  margin-top: var(--sp-3);
+}
+
+.project-card__side .rich__list li {
+  font-size: var(--fs-sm);
+  line-height: var(--lh-normal);
+  color: var(--ink-600);
+}
+
+.project-card__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3) var(--sp-4);
+  margin-top: var(--sp-6);
+  padding-top: var(--sp-5);
+  border-top: 1px solid var(--line);
+}
+
+.project-card__repo {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  font-size: var(--fs-sm);
+  color: var(--ink-500);
+}
+
+.project-card__repo .mono {
+  overflow-wrap: anywhere;
+}
+
+.project-card__github {
+  flex: none;
+  text-decoration: none;
+}
+
+/* Two columns once the card is wide enough to read both at once; below that
+   the feature panel stacks under the description rather than squeezing it. */
+@media (min-width: 960px) {
+  .project-card__layout {
+    grid-template-columns: minmax(0, 1.55fr) minmax(15rem, 0.85fr);
+    align-items: start;
+  }
+}
+
+@media (max-width: 560px) {
+  .project-card__footer {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .project-card__github {
+    width: 100%;
+  }
+}
+
+/*
+ * Resources and Lab each have four cards. The generic module grid gives them
+ * three columns plus a stranded fourth card, so they use a balanced two-column
+ * layout on desktop and a single column below it.
+ */
+.resources-grid,
+.lab-grid {
+  display: grid;
+  gap: var(--sp-5);
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  margin-top: var(--sp-6);
+}
+
+@media (min-width: 1024px) {
+  .resources-grid,
+  .lab-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Subject code on the Lab page: its label above the mono value, so the code is
+   readable in the page itself rather than only in the desktop header chip. */
+.lab-code {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.lab-code__label {
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: var(--tracking-eyebrow);
+  text-transform: uppercase;
+  color: var(--ink-400);
+}
+
+.lab-code__value {
+  font-family: var(--font-mono);
+  font-size: 1.125rem;
+  font-weight: 600;
+  color: var(--mbu-red-600);
 }
 
 /*

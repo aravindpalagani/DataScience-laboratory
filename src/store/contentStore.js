@@ -49,6 +49,68 @@ const deepClone = (value) =>
     ? structuredClone(value)
     : JSON.parse(JSON.stringify(value))
 
+/*
+ * Experiments 7-10 exist in the bundled catalogue but not in the live Supabase
+ * row yet. In local development the remote document is still the source for
+ * Experiments 1-6, so replacing the whole state with that six-record document
+ * would silently hide the four new experiments. The helper below adds only the
+ * bundled experiments that the remote document does not already contain.
+ *
+ * This is deliberately development-only. Publishing 7-10 to the shared row is a
+ * separate, approved production step; it is not performed by opening the site.
+ */
+const LOCAL_CATALOGUE_FROM = 7
+const LOCAL_CATALOGUE_ENABLED = true
+
+function experimentNumberFor(experiment, index) {
+  const value = Number(experiment?.experimentNumber)
+  return Number.isFinite(value) && value > 0 ? value : index + 1
+}
+
+/**
+ * Keeps the live Experiments 1-6 and appends the bundled 7-10 in local dev.
+ *
+ * Matching is by both id and experiment number, so a later live document that
+ * already contains Experiment 07 cannot produce a duplicate. The result is
+ * sorted by experiment number so the catalogue reads 1..10 in order.
+ *
+ * The `enabled` option exists for deterministic tests; production builds default
+ * to false and continue to render exactly the shared Supabase document.
+ */
+export function withLocalCatalogue(state, { enabled = LOCAL_CATALOGUE_ENABLED } = {}) {
+  if (!enabled || !Array.isArray(state?.experiments)) return state
+
+  const existingIds = new Set(state.experiments.map((experiment) => experiment.id))
+  const existingNumbers = new Set(
+    state.experiments.map((experiment, index) => experimentNumberFor(experiment, index)),
+  )
+
+  const extras = RAW_EXPERIMENTS.filter((experiment, index) => {
+    const number = experimentNumberFor(experiment, index)
+    return (
+      number >= LOCAL_CATALOGUE_FROM &&
+      !existingIds.has(experiment.id) &&
+      !existingNumbers.has(number)
+    )
+  }).map(deepClone)
+
+  if (!extras.length) return state
+
+  const ordered = state.experiments.map((experiment, index) => ({
+    experiment,
+    number: experimentNumberFor(experiment, index),
+  }))
+  for (const experiment of extras) {
+    ordered.push({
+      experiment,
+      number: experimentNumberFor(experiment, ordered.length),
+    })
+  }
+  ordered.sort((a, b) => a.number - b.number)
+
+  return { ...state, experiments: ordered.map((entry) => entry.experiment) }
+}
+
 /** The single student the current site shows, expressed as a record. */
 function seedStudents() {
   return [
@@ -233,7 +295,14 @@ export function loadState() {
   try {
     const raw = window.localStorage.getItem(CONTENT_KEY)
     if (!raw) return createSeedState()
-    return normaliseStoredDocument(JSON.parse(raw)) ?? createSeedState()
+
+    /*
+     * The cache may be a six-experiment live document written before 7-10 were
+     * added locally. Merge before first paint so the four new cards do not
+     * disappear for a moment and then come back when the network settles.
+     */
+    const stored = normaliseStoredDocument(JSON.parse(raw)) ?? createSeedState()
+    return withLocalCatalogue(stored)
   } catch {
     // Corrupt or unavailable storage must never prevent the site from loading.
     return createSeedState()

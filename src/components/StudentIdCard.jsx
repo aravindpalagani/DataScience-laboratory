@@ -8,9 +8,9 @@ import Icon from './Icon.jsx'
  * Student identification card.
  *
  * Layout follows the brief exactly: photo placeholder at the top centre, then
- * Name, ID Number, Section, Faculty and Profession in that order. Renders as a
- * sticky right-hand panel on desktop and stacks below the catalogue on smaller
- * screens - the markup order already matches the mobile reading order.
+ * Name, ID Number, Section, Faculty and Profession in that order. Renders in
+ * the hero's right-hand column on desktop and stacks below the hero copy on
+ * smaller screens - the markup order already matches the mobile reading order.
  *
  * Two additions sit on top of that, neither of which changes the layout:
  *
