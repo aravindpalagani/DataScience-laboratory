@@ -62,6 +62,8 @@ const FOLDER_PREFIX = {
   partVideo: 'experiments/part-videos',
   partDataset: 'experiments/part-datasets',
   moduleFile: 'modules',
+  project: 'projects',
+  hackathon: 'hackathons',
 }
 
 /**
@@ -88,6 +90,8 @@ const ALLOWED_TYPES = {
   logo: /^image\//i,
   student: /^image\//i,
   experiment: /^image\//i,
+  project: /^image\//i,
+  hackathon: /^image\//i,
 
   /* Notebooks, source code, data, documents, archives - what a lab submission is. */
   experimentFile:

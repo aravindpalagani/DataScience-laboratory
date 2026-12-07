@@ -140,7 +140,7 @@ export default function SiteSettingsEditor({ onSaved }) {
             value={draft.subjectCode}
             onChange={(v) => setField('subjectCode', v)}
             placeholder="23CS2101"
-            hint="Shown as “SUBJECT CODE: value” in the header card."
+            hint="Shown on the Lab page and in the mobile navigation drawer."
             error={errors.subjectCode}
           />
           <TextField

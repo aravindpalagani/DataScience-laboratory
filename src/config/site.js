@@ -55,26 +55,38 @@ export const STUDENT_FIELDS = [
   { key: 'profession', label: 'Profession' },
 ]
 
-/** Primary navigation targets for the top bar. */
-export const NAV_LINKS = [
-  { to: '/', label: 'Home', end: true },
-  { to: '/#experiments', label: 'Experiments' },
-  /*
-   * Modules is a first-class destination, not a section of Home.
-   *
-   * A real route rather than a hash, so it has its own page, its own URL, and a
-   * genuine "you are here" state from NavLink - exactly as Home does. Home does not
-   * also carry a modules section: one place, one click.
-   */
-  { to: '/modules', label: 'Modules' },
-  { to: '/tools', label: 'Tools' },
-  { to: '/projects', label: 'Projects' },
-  { to: '/resources', label: 'Resources' },
-  { to: '/lab', label: 'Lab' },
+/**
+ * Primary navigation.
+ *
+ * Exactly five destinations, in the order the university platform brief asks
+ * for. Subjects carries the two subject portals; the rest are single links.
+ * Home is reached from the institutional mark, which is the normal convention
+ * for a university site.
+ */
+export const PRIMARY_NAV = [
+  {
+    label: 'Subjects',
+    to: '/subjects',
+    children: [
+      { label: 'All subjects', to: '/subjects' },
+      { label: 'Data Science', to: '/subjects/data-science' },
+      { label: 'Cloud Computing', to: '/subjects/cloud-computing' },
+    ],
+  },
+  { label: 'Hackathon', to: '/hackathon' },
+  { label: 'Projects', to: '/projects' },
+  { label: 'Skill Learn', to: '/skill-learn' },
+  { label: 'Careers', to: '/careers' },
 ]
 
+/** Kept as a compatibility export for any code that still imports NAV_LINKS. */
+export const NAV_LINKS = PRIMARY_NAV
+
 export const FOOTER_LINKS = [
-  { to: '/', label: 'Dashboard' },
-  { to: '/#experiments', label: 'Experiment Catalogue' },
-  { to: '/#student', label: 'Student Card' },
+  { to: '/subjects', label: 'Subjects' },
+  { to: '/hackathon', label: 'Hackathon' },
+  { to: '/projects', label: 'Projects' },
+  { to: '/skill-learn', label: 'Skill Learn' },
+  { to: '/careers', label: 'Careers' },
+  { to: '/developer', label: 'Developer Mode' },
 ]

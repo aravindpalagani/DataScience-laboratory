@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useRef } from 'react'
-import { Route, Routes, useLocation } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
 
 import ContextBar from './components/ContextBar.jsx'
 import EditToolbar from './components/dev/EditToolbar.jsx'
@@ -27,6 +27,17 @@ const ProjectsPage = lazy(() => import('./pages/ProjectsPage.jsx'))
 const ResourcesPage = lazy(() => import('./pages/ResourcesPage.jsx'))
 const LabPage = lazy(() => import('./pages/LabPage.jsx'))
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage.jsx'))
+const SubjectsPage = lazy(() => import('./pages/SubjectsPage.jsx'))
+const SubjectDashboardPage = lazy(() => import('./pages/SubjectDashboardPage.jsx'))
+const SubjectSectionPage = lazy(() => import('./pages/SubjectSectionPage.jsx'))
+const HackathonPage = lazy(() => import('./pages/HackathonPage.jsx'))
+const HackathonDetailPage = lazy(() => import('./pages/HackathonDetailPage.jsx'))
+const ProjectDetailPage = lazy(() => import('./pages/ProjectDetailPage.jsx'))
+const SkillLearnPage = lazy(() => import('./pages/SkillLearnPage.jsx'))
+const LearningPathPage = lazy(() => import('./pages/LearningPathPage.jsx'))
+const CareersPage = lazy(() => import('./pages/CareersPage.jsx'))
+const CareerDetailPage = lazy(() => import('./pages/CareerDetailPage.jsx'))
+const DeveloperModePage = lazy(() => import('./pages/DeveloperModePage.jsx'))
 
 export default function App() {
   return (
@@ -71,6 +82,32 @@ function Shell() {
               <Routes location={location}>
                 <Route path="/" element={<HomePage />} />
 
+                {/*
+                  Subject portals. The six sections of each subject are URLs, not
+                  tabs hidden in component state, so every section can be linked to
+                  and bookmarked.
+                */}
+                <Route path="/subjects" element={<SubjectsPage />} />
+                <Route path="/subjects/:subjectId" element={<SubjectDashboardPage />} />
+                <Route path="/subjects/:subjectId/:section" element={<SubjectSectionPage />} />
+
+                <Route path="/hackathon" element={<HackathonPage />} />
+                <Route path="/hackathon/:hackathonId" element={<HackathonDetailPage />} />
+                <Route path="/hackathons" element={<Navigate to="/hackathon" replace />} />
+
+                <Route path="/projects" element={<ProjectsPage />} />
+                <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
+
+                <Route path="/skill-learn" element={<SkillLearnPage />} />
+                <Route path="/skill-learn/:pathId" element={<LearningPathPage />} />
+                <Route path="/skills" element={<Navigate to="/skill-learn" replace />} />
+
+                <Route path="/careers" element={<CareersPage />} />
+                <Route path="/careers/:careerId" element={<CareerDetailPage />} />
+                <Route path="/career" element={<Navigate to="/careers" replace />} />
+
+                <Route path="/developer" element={<DeveloperModePage />} />
+
                 <Route
                   path="/experiments/:experimentId/preview"
                   element={<ExperimentPreviewPage />}
@@ -101,9 +138,18 @@ function Shell() {
                   page, so it has a genuine URL and "you are here" state.
                 */}
                 <Route path="/tools" element={<ToolsPage />} />
-                <Route path="/projects" element={<ProjectsPage />} />
                 <Route path="/resources" element={<ResourcesPage />} />
                 <Route path="/lab" element={<LabPage />} />
+
+                {/* Old entry points that have moved into a subject portal. */}
+                <Route
+                  path="/experiments"
+                  element={<Navigate to="/subjects/data-science/experiments" replace />}
+                />
+                <Route
+                  path="/experiments/:experimentId"
+                  element={<ExperimentOverviewRedirect />}
+                />
 
                 <Route path="*" element={<NotFoundPage />} />
               </Routes>
@@ -123,11 +169,17 @@ function Shell() {
   )
 }
 
+/** Older experiment URLs without a view now land on the overview. */
+function ExperimentOverviewRedirect() {
+  const { experimentId } = useParams()
+  return <Navigate to={`/experiments/${experimentId}/overview`} replace />
+}
+
 /** Shown while a lazily-loaded view is in flight. */
 function RouteSkeleton() {
   return (
     <div aria-busy="true" aria-live="polite">
-      <span className="visually-hidden">Loading the experiment view</span>
+      <span className="visually-hidden">Loading this view</span>
 
       <div className="skeleton" style={{ height: 30, width: '14rem', marginBottom: '1.5rem' }} />
       <div className="skeleton" style={{ height: 18, width: '26rem', marginBottom: '2rem' }} />

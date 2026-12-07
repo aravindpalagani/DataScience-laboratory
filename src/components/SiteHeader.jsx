@@ -1,236 +1,240 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
-import { NAV_LINKS } from '../config/site.js'
+
+import { PRIMARY_NAV } from '../config/site.js'
 import { useContent } from '../store/ContentContext.jsx'
 import Icon from './Icon.jsx'
 import ThemeToggle from './ThemeToggle.jsx'
+import { useBodyScrollLock, useFocusTrap } from '../hooks/useFocusTrap.js'
 
 /**
- * Sticky top bar: the institutional mark on the left, primary navigation and
- * the subject code on the right.
+ * Site header.
  *
- * Desktop: full navigation with Tools, Projects, Resources and Lab.
- * Mobile (below 1024px): navigation collapses behind a hamburger menu that
- * opens a drawer listing every nav target. The notification bell sits beside
- * the theme toggle and opens a panel of recent local activity.
+ * The public navigation is exactly five destinations. Subjects is the only
+ * destination with a dropdown; it opens by click or keyboard, closes on Escape,
+ * on a click outside, and on navigation.
+ *
+ * The drawer is a sibling of the sticky header because `backdrop-filter` on the
+ * header would otherwise make it the containing block for a fixed child. It
+ * reuses the same navigation data, so desktop and mobile can never drift apart.
  */
 export default function SiteHeader() {
-  const { hash } = useLocation()
+  const { pathname, hash } = useLocation()
   const { site, isDefaultLogo } = useContent()
 
   const markClass = isDefaultLogo ? 'brand__mark' : 'brand__mark brand__mark--full'
   const [menuOpen, setMenuOpen] = useState(false)
-  const [notificationsOpen, setNotificationsOpen] = useState(false)
+  const [dropdownOpen, setDropdownOpen] = useState(false)
   const headerRef = useRef(null)
   const drawerRef = useRef(null)
+  const dropdownRef = useRef(null)
+  const dropdownButtonRef = useRef(null)
 
-  /* Close the mobile menu when a link is clicked. */
   const closeMenu = useCallback(() => setMenuOpen(false), [])
+  const closeDropdown = useCallback(() => setDropdownOpen(false), [])
 
-  /* Close the notification panel when a link is clicked. */
-  const closeNotifications = useCallback(() => setNotificationsOpen(false), [])
+  useBodyScrollLock(menuOpen)
+  useFocusTrap(menuOpen, drawerRef, closeMenu)
 
-  /*
-   * Click outside to close the drawer. The drawer lives outside the header in
-   * the DOM (see the note on the drawer below), so both surfaces are checked.
-   */
+  /* A route change closes both navigation surfaces. */
   useEffect(() => {
-    const onClick = (event) => {
-      const inHeader = headerRef.current?.contains(event.target)
-      const inDrawer = drawerRef.current?.contains(event.target)
-      if (!inHeader && !inDrawer) setMenuOpen(false)
+    setMenuOpen(false)
+    setDropdownOpen(false)
+  }, [pathname, hash])
+
+  /* Click outside the dropdown closes it, as does Escape. */
+  useEffect(() => {
+    if (!dropdownOpen) return undefined
+    const onPointerDown = (event) => {
+      if (
+        !dropdownRef.current?.contains(event.target) &&
+        !dropdownButtonRef.current?.contains(event.target)
+      ) {
+        setDropdownOpen(false)
+      }
     }
-    document.addEventListener('mousedown', onClick)
-    return () => document.removeEventListener('mousedown', onClick)
-  }, [])
-
-  /* Escape closes the drawer, preserving the usual dialog expectation. */
-  useEffect(() => {
-    if (!menuOpen) return
     const onKeyDown = (event) => {
-      if (event.key === 'Escape') setMenuOpen(false)
+      if (event.key === 'Escape') {
+        setDropdownOpen(false)
+        dropdownButtonRef.current?.focus()
+      }
     }
+    document.addEventListener('mousedown', onPointerDown)
     document.addEventListener('keydown', onKeyDown)
-    return () => document.removeEventListener('keydown', onKeyDown)
-  }, [menuOpen])
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [dropdownOpen])
+
+  const isActive = (to) =>
+    to === '/' ? pathname === '/' : pathname === to || pathname.startsWith(`${to}/`)
+
+  const subjectActive = pathname.startsWith('/subjects')
 
   return (
     <>
       <header className="site-header" ref={headerRef}>
         <div className="container site-header__inner">
-        <Link className="brand" to="/" aria-label={`${site.universityName} home`}>
-          <span className={markClass}>
-            <img src={site.logo.src} alt="" width="48" height="48" />
-          </span>
-          <span className="brand__text">
-            <span className="brand__title">{site.universityName}</span>
-            <span className="brand__sub">{site.labName}</span>
-          </span>
-        </Link>
+          <Link className="brand" to="/" aria-label={`${site.universityName} home`}>
+            <span className={markClass}>
+              <img src={site.logo.src} alt="" width="48" height="48" />
+            </span>
+            <span className="brand__text">
+              <span className="brand__title">{site.universityName}</span>
+              <span className="brand__sub">{site.labName}</span>
+            </span>
+          </Link>
 
-        <div className="site-header__right">
-          {/* Mobile hamburger menu */}
-          <button
-            type="button"
-            className="btn btn--ghost btn--icon nav__mobile-toggle"
-            onClick={() => setMenuOpen((open) => !open)}
-            aria-expanded={menuOpen}
-            aria-controls="mobile-nav"
-            aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-          >
-            <Icon name={menuOpen ? 'close' : 'menu'} size={18} strokeWidth={2} />
-          </button>
+          <div className="site-header__right">
+            <button
+              type="button"
+              className="btn btn--ghost btn--icon site-nav__toggle"
+              onClick={() => setMenuOpen((open) => !open)}
+              aria-expanded={menuOpen}
+              aria-controls="mobile-nav"
+              aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            >
+              <Icon name={menuOpen ? 'close' : 'menu'} size={19} strokeWidth={2} />
+            </button>
 
-          {/* Desktop navigation (visible at 1024px+) */}
-          <nav className="nav" aria-label="Primary">
-            {NAV_LINKS.map((link) => {
-              if (link.to.includes('#')) {
-                const isActive = hash === `#${link.to.split('#')[1]}`
-                return (
-                  <Link
-                    key={link.label}
-                    to={link.to}
-                    className={isActive ? 'nav__link is-active' : 'nav__link'}
-                    aria-current={isActive ? 'page' : undefined}
-                    onClick={closeMenu}
+            <nav className="site-nav" aria-label="Primary">
+              {PRIMARY_NAV.map((item) =>
+                item.children ? (
+                  <div className="site-nav__group" key={item.label}>
+                    <button
+                      ref={dropdownButtonRef}
+                      type="button"
+                      className={`site-nav__link site-nav__link--button${
+                        subjectActive ? ' is-active' : ''
+                      }`}
+                      aria-expanded={dropdownOpen}
+                      aria-controls="subjects-menu"
+                      aria-haspopup="true"
+                      onClick={() => setDropdownOpen((open) => !open)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'ArrowDown') {
+                          event.preventDefault()
+                          setDropdownOpen(true)
+                          window.requestAnimationFrame(() => {
+                            dropdownRef.current?.querySelector('a')?.focus()
+                          })
+                        }
+                      }}
+                    >
+                      {item.label}
+                      <Icon
+                        name="chevronDown"
+                        size={13}
+                        strokeWidth={2}
+                        className={dropdownOpen ? 'site-nav__chevron is-open' : 'site-nav__chevron'}
+                      />
+                    </button>
+
+                    <div
+                      ref={dropdownRef}
+                      id="subjects-menu"
+                      className={`site-nav__dropdown${dropdownOpen ? ' is-open' : ''}`}
+                      hidden={!dropdownOpen}
+                    >
+                      {item.children.map((child) => (
+                        <NavLink
+                          key={child.to}
+                          to={child.to}
+                          end={child.to === '/subjects'}
+                          className={({ isActive: active }) =>
+                            `site-nav__dropdown-link${active ? ' is-active' : ''}`
+                          }
+                          onClick={closeDropdown}
+                        >
+                          {child.label}
+                        </NavLink>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    className={({ isActive: active }) =>
+                      `site-nav__link${active || isActive(item.to) ? ' is-active' : ''}`
+                    }
+                    aria-current={isActive(item.to) ? 'page' : undefined}
                   >
-                    {link.label}
-                  </Link>
-                )
-              }
+                    {item.label}
+                  </NavLink>
+                ),
+              )}
+            </nav>
 
-              return (
-                <NavLink
-                  key={link.label}
-                  to={link.to}
-                  end={link.end}
-                  className={({ isActive }) => (isActive ? 'nav__link is-active' : 'nav__link')}
-                  onClick={closeMenu}
-                >
-                  {link.label === 'Home' && <Icon name="home" size={16} />}
-                  {link.label}
-                </NavLink>
-              )
-            })}
-          </nav>
-
-          <span className="subject-chip">
-            <span className="subject-chip__label">{site.subjectCodeLabel}</span>
-            <span className="subject-chip__value">{site.subjectCode}</span>
-          </span>
-
-          {/* Notification bell */}
-          <button
-            type="button"
-            className="btn btn--ghost btn--icon nav__notification"
-            onClick={() => setNotificationsOpen((open) => !open)}
-            aria-expanded={notificationsOpen}
-            aria-controls="notification-panel"
-            aria-label={notificationsOpen ? 'Close notifications' : 'Open notifications'}
-          >
-            <Icon name="bell" size={18} strokeWidth={2} />
-            {notificationsOpen && (
-              <span className="nav__notification__close" aria-hidden="true">
-                <Icon name="close" size={12} strokeWidth={2} />
-              </span>
-            )}
-          </button>
-
-          {/* Notification panel */}
-          {notificationsOpen && (
-            <div className="nav__notification-panel" role="menu" aria-label="Notifications">
-              <div className="nav__notification-panel__head">
-                <span className="nav__notification-panel__title">Recent activity</span>
-                <button
-                  type="button"
-                  className="btn btn--ghost btn--icon"
-                  onClick={closeNotifications}
-                  aria-label="Close notifications"
-                >
-                  <Icon name="close" size={16} strokeWidth={2} />
-                </button>
-              </div>
-              <div className="nav__notification-panel__list">
-                <div className="nav__notification-item">
-                  <Icon name="flask" size={14} strokeWidth={1.6} />
-                  <div className="nav__notification-item__text">
-                    <div className="nav__notification-item__title">
-                      Experiments updated
-                    </div>
-                    <div className="nav__notification-item__time">
-                      Experiments 7-10 added to the catalogue
-                    </div>
-                  </div>
-                </div>
-                <div className="nav__notification-item">
-                  <Icon name="chart" size={14} strokeWidth={1.6} />
-                  <div className="nav__notification-item__text">
-                    <div className="nav__notification-item__title">
-                      Carousel enabled
-                    </div>
-                    <div className="nav__notification-item__time">
-                      Browse experiments horizontally
-                    </div>
-                  </div>
-                </div>
-                <div className="nav__notification-item">
-                  <Icon name="bell" size={14} strokeWidth={1.6} />
-                  <div className="nav__notification-item__text">
-                    <div className="nav__notification-item__title">
-                      No new notifications
-                    </div>
-                    <div className="nav__notification-item__time">
-                      All clear
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <div className="nav__notification-panel__foot">
-                <button
-                  type="button"
-                  className="btn btn--link"
-                  onClick={closeNotifications}
-                >
-                  View all activity
-                </button>
-              </div>
-            </div>
-          )}
-
-          <ThemeToggle />
-        </div>
+            <ThemeToggle />
+          </div>
         </div>
       </header>
 
-      {/*
-        The drawer is deliberately a sibling of the sticky header, not a child.
-        `.site-header` uses backdrop-filter, which makes it the containing block
-        for fixed descendants. Inside it, the closed drawer was translated only
-        its own width, stayed on screen as a vertical strip, and added ~800px of
-        document overflow. As a viewport-fixed sibling it animates fully off the
-        right edge and cannot affect the page width.
-      */}
       <div
-        id="mobile-nav"
-        ref={drawerRef}
-        className={`nav__mobile-drawer ${menuOpen ? 'nav__mobile-drawer--open' : ''}`}
-        role="navigation"
-        aria-label="Mobile navigation"
+        className={`site-drawer${menuOpen ? ' site-drawer--open' : ''}`}
         aria-hidden={!menuOpen}
       >
-        <nav className="nav__mobile-list">
-          {NAV_LINKS.map((link) => (
-            <Link
-              key={link.label}
-              to={link.to}
-              className="nav__mobile-item"
+        <button
+          type="button"
+          className="site-drawer__scrim"
+          aria-label="Close navigation menu"
+          tabIndex={menuOpen ? 0 : -1}
+          onClick={closeMenu}
+        />
+        <div
+          id="mobile-nav"
+          ref={drawerRef}
+          className="site-drawer__panel"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Site navigation"
+        >
+          <div className="site-drawer__head">
+            <span className="site-drawer__title">Navigate</span>
+            <button
+              type="button"
+              className="btn btn--ghost btn--icon"
               onClick={closeMenu}
+              aria-label="Close navigation menu"
             >
-              {link.label === 'Home' && <Icon name="home" size={18} strokeWidth={2} />}
-              {link.label}
-            </Link>
-          ))}
-        </nav>
+              <Icon name="close" size={18} />
+            </button>
+          </div>
+
+          <nav className="site-drawer__list" aria-label="Mobile navigation">
+            {PRIMARY_NAV.map((item) => (
+              <div className="site-drawer__group" key={item.label}>
+                <Link
+                  to={item.to}
+                  className={`site-drawer__link${isActive(item.to) ? ' is-active' : ''}`}
+                  onClick={closeMenu}
+                >
+                  {item.label}
+                  <Icon name="chevronRight" size={16} />
+                </Link>
+                {item.children?.slice(1).map((child) => (
+                  <Link
+                    key={child.to}
+                    to={child.to}
+                    className="site-drawer__sub-link"
+                    onClick={closeMenu}
+                  >
+                    {child.label}
+                  </Link>
+                ))}
+              </div>
+            ))}
+          </nav>
+
+          <div className="site-drawer__foot">
+            <span className="mono">
+              {site.subjectCodeLabel}: {site.subjectCode}
+            </span>
+            <ThemeToggle />
+          </div>
+        </div>
       </div>
     </>
   )

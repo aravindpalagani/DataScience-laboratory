@@ -70,6 +70,8 @@ const FOLDER = {
   partVideo: 'partVideo',
   partDataset: 'partDataset',
   moduleFile: 'moduleFile',
+  project: 'project',
+  hackathon: 'hackathon',
 }
 
 /** A file size as a readable megabyte figure, for error messages. */

@@ -1024,6 +1024,7 @@ a.card:hover .card__title {
   align-items: center;
   gap: var(--sp-3);
   min-width: 0;
+  max-width: 100%;
 }
 
 @media (min-width: 860px) {
@@ -1065,37 +1066,20 @@ a.card:hover .card__title {
   background: linear-gradient(90deg, var(--mbu-red), transparent);
 }
 
-.uni-card__subject {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  margin-top: var(--sp-1);
-  padding: 0.4375rem 0.9375rem;
-  font-size: var(--fs-xs);
-  border-radius: var(--r-pill);
-  background: var(--surface-3);
-  border: 1px solid var(--line);
-}
-
-.uni-card__subject-label {
-  font-weight: 700;
-  letter-spacing: var(--tracking-eyebrow);
-  text-transform: uppercase;
-  color: var(--ink-400);
-}
-
-.uni-card__subject-value {
-  font-family: var(--font-mono);
-  font-weight: 500;
-  color: var(--ink-900);
-}
-
 .uni-card__meta {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: var(--sp-2) var(--sp-3);
+  max-width: 100%;
   margin-top: var(--sp-2);
+}
+
+/* The location is a long line. Let the badge wrap on a phone instead of being
+   clipped by the card's rounded, overflow-hidden frame. */
+.uni-card__meta .badge {
+  max-width: 100%;
+  white-space: normal;
 }
 
 @media (min-width: 860px) {
@@ -2459,7 +2443,6 @@ mark {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: var(--sp-3);
   padding-block: var(--sp-4);
   font-size: var(--fs-xs);
@@ -2467,35 +2450,3 @@ mark {
   border-top: 1px solid rgba(255, 255, 255, 0.1);
 }
 
-.site-footer__meta {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-}
-
-/* The footer carries the site editor now that the duplicate header card is
-   gone. It is the same three-dot menu, restyled for the navy footer.
-   The extra class beats context-menu.css's absolute `.ctx-menu` positioning,
-   which is imported later, so the trigger keeps its place beside the subject
-   code instead of sitting on top of it. */
-.site-footer__meta .site-footer__menu {
-  position: relative;
-  flex: none;
-}
-
-.site-footer__menu .ctx-menu__trigger {
-  color: rgba(255, 255, 255, 0.62);
-}
-
-.site-footer__menu .ctx-menu__trigger:hover,
-.site-footer__menu .ctx-menu__trigger[aria-expanded='true'] {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.1);
-  border-color: rgba(255, 255, 255, 0.2);
-}
-
-.site-footer__menu .ctx-menu__trigger:focus-visible {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.1);
-  outline-color: var(--mbu-gold);
-}

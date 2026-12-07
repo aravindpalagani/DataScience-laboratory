@@ -5,15 +5,11 @@ import { useContent } from '../../store/ContentContext.jsx'
 import EditPanel from './EditPanel.jsx'
 
 /**
- * Host for the editor surface.
+ * Host for the developer surfaces.
  *
- * Mounted once at the app root. There is no toggle, no ribbon and no mode: the only
- * way in is to ask for something specific - the student card's menu, the site
- * card's menu, or "+ ADD" - and each of those asks the store for one editor.
- *
- * Because the routing of that request lives in the store, this component is
- * deliberately thin. It renders the one surface and makes sure a route change never
- * leaves it open.
+ * Mounted once at the app root. There is no toggle ribbon: the way in is to ask
+ * for something specific - a card's menu, "+ ADD", or the Developer Mode page.
+ * Developer Mode has no PIN, password or token gate, so the editor opens directly.
  */
 export default function EditToolbar() {
   const { editorOpen, closeEditor } = useContent()

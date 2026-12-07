@@ -8,6 +8,10 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview --port 4173",
+    "export:registrations": "node scripts/export-registrations.mjs",
+    "verify:registrations": "node scripts/verify-registration-privacy.mjs",
+    "verify:responsive": "node scripts/verify-responsive.mjs",
+    "verify:schema": "node scripts/verify-schema.mjs",
     "lint": "echo \"no linter configured\""
   },
   "dependencies": {
@@ -18,6 +22,7 @@
     "react-router-dom": "^6.26.2"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.2",
     "@vitejs/plugin-react": "^4.3.1",
     "axe-core": "^4.10.2",
     "playwright": "^1.47.2",

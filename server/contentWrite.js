@@ -214,6 +214,10 @@ export function createContentWriteHandler({
       }
     }
 
+    /*
+     * Operational guard, not an access gate. Developer Mode is open by design;
+     * the rate limit bounds a runaway loop or a burst against this endpoint.
+     */
     const ip = remoteAddress(req)
     if (rateLimited(ip)) {
       return {

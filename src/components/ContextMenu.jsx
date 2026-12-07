@@ -8,10 +8,9 @@ const EDGE = 8
 /**
  * A subtle three-dot menu, and the one place contextual actions live.
  *
- * Every editable surface that carries a menu uses one: the student ID card and
- * the footer's site-content menu. The menu itself carries no behaviour - it is
- * handed items and renders them - so the actions stay defined next to the thing
- * they act on.
+ * The student ID card is the only surface that carries one. The menu itself
+ * carries no behaviour - it is handed items and renders them - so the actions
+ * stay defined next to the thing they act on.
  *
  * Why the panel is portalled
  * --------------------------

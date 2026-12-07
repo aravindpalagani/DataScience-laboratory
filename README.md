@@ -1,9 +1,10 @@
 # MBU Data Science Laboratory
 
-The official Data Science Laboratory portal for **Mohan Babu University** — a
-multi-view React application covering the full flow from the university header
-and experiment search, through previews and overviews, into per-section video,
-code and results.
+The official **Data Science Laboratory** portal for **Mohan Babu University**, now
+the Data Science subject inside a wider university platform: Subjects, Hackathon,
+Projects, Skill Learn and Careers. The original laboratory — previews, overviews,
+experiments, modules, tools, resources, playground and its full editing flow — is
+preserved underneath.
 
 ---
 
@@ -14,9 +15,215 @@ npm install
 npm run dev        # development server  -> http://localhost:5173
 npm run build      # production bundle   -> dist/
 npm run preview    # serve the build     -> http://localhost:4173
+node scripts/smoke.mjs   # 38 route/navigation checks against a running dev server
 ```
 
 Requires Node 18+ (developed and verified on Node 24).
+
+---
+
+## The university platform
+
+The original laboratory is now one subject inside a wider university platform. The
+five top-level destinations are exactly:
+
+**Subjects · Hackathon · Projects · Skill Learn · Careers**
+
+The Data Science laboratory keeps every original route, experiment, module, tool,
+resource and playground. It is reached directly or through
+`/subjects/data-science`; nothing was rebuilt or replaced.
+
+### Routes
+
+| Destination | Route | Purpose |
+| --- | --- | --- |
+| Subjects | `/subjects` | Every subject portal |
+| Subject dashboard | `/subjects/:subjectId` | One subject's six sections |
+| Subject section | `/subjects/:subjectId/:section` | `experiments`, `modules`, `tools`, `projects`, `resources`, `lab` |
+| Hackathon | `/hackathon`, `/hackathon/:id` | Upcoming, ongoing and completed events; details and registration |
+| Projects | `/projects`, `/projects/:id` | Unified student project gallery |
+| Skill Learn | `/skill-learn`, `/skill-learn/:id` | Learning paths, lessons and practice tasks |
+| Careers | `/careers`, `/careers/:id` | Internships and jobs with official application links |
+| Developer Mode | `/developer` | Content administration |
+
+Old URLs keep working: `/experiments/:id/preview`, `/experiments/:id/overview`,
+`/experiments/:id/sections/:sectionId`, `/modules`, `/modules/:id`,
+`/modules/:id/files/:path`, `/tools`, `/projects`, `/resources` and `/lab`. Bare
+`/experiments` redirects to the Data Science experiments section; an experiment
+URL without a view redirects to its overview. `/hackathons`, `/skills` and
+`/career` redirect to their canonical singular/plural route.
+
+### Content model
+
+There is still **one editorial document**: the row `id = 'main'` in
+`public.site_content`. The platform extends that document with five normalised
+top-level collections:
+
+```json
+{
+  "subjects": [],
+  "hackathons": [],
+  "showcaseProjects": [],
+  "learningPaths": [],
+  "careers": []
+}
+```
+
+Each subject owns a `content` object keyed by its six sections. Data Science does
+not duplicate its catalogue into that object: its experiments and modules are the
+original records, and its tools, resources and lab are the original pages. Cloud
+Computing has an independent content block and professional empty states; no
+Data Science material is copied into it.
+
+Only real records are seeded: the existing **SkyCast** project and three learning
+paths derived from the Data Science curriculum. There are deliberately no seeded
+hackathons, careers or cloud experiments — those portals show an empty state until
+a developer publishes a real record.
+
+Hackathon **registrations** are the exception. They contain personal data, are
+written by the public and are never placed in the public content document. They
+live in `public.hackathon_registrations`, written only by the server's service-role
+key through `/api/hackathon-registration`.
+
+### Developer Mode
+
+`/developer` is the single administration surface. It writes through the same
+`ContentContext` commit path and the same `/api/content` endpoint as the original
+editors, so there is one content store rather than a disconnected admin.
+
+It manages subjects and their sections, hackathons and problem statements, projects,
+learning paths and careers, with:
+
+- create, edit and delete;
+- published/draft state;
+- search and filtering;
+- validation before save;
+- a live preview beside the form;
+- an explicit confirmation before every destructive action;
+- image uploads into the `project` and `hackathon` storage folders;
+- a registration list and CSV export on the local development server.
+
+#### Developer Mode has no PIN
+
+**`/developer` opens directly.** There is no PIN, password, passcode, one-time
+code or signed-token gate. The PIN screen, `/api/dev-access`, the PIN modules and
+the `DEV_PIN` / `DEV_ACCESS_SECRET` variables have been removed; so has the
+`sessionStorage` access token. `DEV_PIN` and `DEV_ACCESS_SECRET` are not read by
+any runtime file.
+
+Opening the page grants no credential. Every save still goes through the server,
+which owns the service-role key, validates the document and applies the optional
+origin and rate guards. The trade-off is explicit: anyone who can reach the
+deployment can use Developer Mode to write published content. Treat the write
+endpoint as public and, for a production university site, put access control in
+front of `/developer` and `/api/*` (for example Vercel Deployment Protection or
+Firewall). No secret is shipped in the browser.
+
+Drafts remain visible only inside Developer Mode. Public portals read the
+`published*` selectors, so a draft record is not listed or directly viewable at
+its public URL.
+
+### Database setup
+
+There is no live database connection in this repository, and no credentials were
+available while this work was completed. Apply the SQL in `supabase/migrations/`
+in the Supabase SQL Editor (or with `supabase db push`):
+
+| Migration | What it does |
+| --- | --- |
+| `001_dev_access.sql` | The original Developer Access Requests flow (one-time codes, approvals). It is no longer used by the app. |
+| `002_pgcrypto_schema.sql` | Qualifies `pgcrypto` functions in the `extensions` schema. Required by migration 001 on Supabase. |
+| `003_platform.sql` | **Required by this platform.** Creates `hackathon_registrations`, enables RLS, revokes anonymous access, and adds the unique/index constraints. |
+| `004_retire_dev_pin.sql` | **Required to finish PIN removal.** Revokes browser EXECUTE on the old PIN/OTP functions and table privileges, without dropping tables or records. |
+
+`003_platform.sql` is additive and does not touch `site_content` or any original
+record. It is safe to re-run (`if not exists`), and its rollback block drops only
+the registration table. `004_retire_dev_pin.sql` is non-destructive and safe to
+re-run; it preserves the old records for audit and export.
+
+After applying them, verify:
+
+```sql
+select relrowsecurity
+  from pg_class
+ where oid = 'public.hackathon_registrations'::regclass;
+-- expect: true
+
+select policyname
+  from pg_policies
+ where schemaname = 'public'
+   and tablename = 'hackathon_registrations';
+-- expect: zero rows. A policy would expose personal data.
+
+select p.oid::regprocedure,
+       has_function_privilege('anon', p.oid, 'EXECUTE') as anon_can_execute
+  from pg_proc p
+  join pg_namespace n on n.oid = p.pronamespace
+ where n.nspname = 'public'
+   and p.proname in (
+     'dev_throttle', 'store_dev_otp', 'approve_dev_request',
+     'reject_dev_request', 'verify_dev_otp', 'request_status',
+     'redeem_dev_pin', 'list_dev_access_requests', 'verify_dev_pin'
+   );
+-- expect: anon_can_execute = false on every row.
+```
+
+The `lab-assets` Storage bucket must allow the server-side upload path. The
+server's folder allowlist already includes `projects` and `hackathons`; if your
+Storage policies are folder-scoped, add those two prefixes alongside the existing
+`experiments` and `site` folders.
+
+Registration records are personal data. The deployed site never lists them: the
+GET route returns `403 registrations_private` unless it is running on the local
+development server. Export them with:
+
+```bash
+npm run export:registrations
+# or: node scripts/export-registrations.mjs path/to/export.csv
+```
+
+The script reads `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` on the trusted
+machine, writes a CSV, and never sends the key to a browser.
+
+### Environment variables
+
+The full annotated list is in `.env.example` and `.env.local.example`.
+
+| Variable | Required | Where | Purpose |
+| --- | --- | --- | --- |
+| `VITE_SUPABASE_URL` | for live content | browser | Supabase project URL |
+| `VITE_SUPABASE_ANON_KEY` | for live content | browser | Publishable/anon key; read-only under RLS |
+| `SUPABASE_URL` | for writes | server | Supabase project URL |
+| `SUPABASE_SERVICE_ROLE_KEY` | for writes | server | Service-role key; never expose to the browser |
+| `ALLOWED_ORIGIN` | recommended | server | Exact origin allowed to POST content/uploads |
+| `CONTENT_WRITE_TOKEN` | optional | server | Extra shared secret for a proxy/firewall |
+
+`DEV_PIN` and `DEV_ACCESS_SECRET` have been removed. Only `VITE_*` values reach
+the browser. The service-role key is read by the serverless handlers at request
+time and never returned in a response.
+
+### Verification
+
+```bash
+npm run build                 # production bundle
+npm run dev -- --port 5199
+node scripts/smoke.mjs        # 41 route, navigation, access and CRUD checks
+node scripts/verify-responsive.mjs  # 36 checks: 9 routes x 4 widths
+node scripts/verify-registration-privacy.mjs  # 9 server/privacy checks
+node scripts/verify-schema.mjs # 11 migration/RLS checks in in-memory PGlite
+node work/verify-asset-upload.mjs   # 226 upload-handler checks
+node work/verify-write-endpoint.mjs # 55 content-write handler checks
+```
+
+The suites record console errors and uncaught exceptions. At the time of writing
+they pass **41/41**, **36/36**, **9/9**, **11/11**, **226/226** and **55/55** with
+**0 console errors and 0 page errors** against a local checkout with no Supabase
+credentials. The last two run the real upload and content-write handlers with an
+injected `fetch`; they do not touch live Storage or a live database.
+
+The detailed results and the honest list of what still depends on live
+infrastructure are in [`docs/testing-report.md`](docs/testing-report.md) and
+[`docs/feature-status.md`](docs/feature-status.md).
 
 ---
 
@@ -45,7 +252,7 @@ Two files hold everything a maintainer is likely to change.
 Institutional copy and the student identity card:
 
 ```js
-subjectCode: '[ SUBJECT CODE ]',   // renders as "SUBJECT CODE: [ SUBJECT CODE ]"
+subjectCode: '[ SUBJECT CODE ]',   // used by the Lab page and mobile drawer
 
 export const STUDENT = {
   photo: null,          // null -> built-in photo placeholder
@@ -138,7 +345,7 @@ and there are three ways to ask:
 |-------|---------------|
 | **+ ADD** above the catalogue | The experiment management panel: every existing experiment with **Edit** and **Delete**, plus **+ Add new experiment** |
 | **⋮** on the student ID card | The student editor |
-| **⋮** in the footer, beside the subject code | The site content editor, with the site-wide tools below it |
+| **Site settings** in `/developer` | The site content editor, with the site-wide tools below it |
 
 Experiment cards and part rows carry no menu. They are the most-clicked things on
 the page, and a control on them would be paid for by every reader in the tab order
@@ -160,11 +367,11 @@ is appended, so it takes the next experiment number.
 
 ### Editing existing page text
 
-The text already on the page is editable. The footer's **⋮ → Edit site
-content** opens the site editor:
+The text already on the page is editable. **Developer Mode → Site settings**
+opens the site editor:
 
 ```
-SUBJECT CODE: [ SUBJECT CODE ]   ->   SUBJECT CODE: DS401
+Sankararamam, Nellore, Andhra Pradesh, India   ->   Tirupati, Andhra Pradesh, India
 ```
 
 The components that render these values were not restructured — they read the
@@ -228,24 +435,27 @@ precisely why it lives in the function's environment and appears nowhere else �
 read from `process.env` at request time, is never logged, and is never returned in a
 response.
 
-That is what makes a save permanent without a sign-in step: there is no session to
-hold, because the session is not what authorises a write any more. The server's
-credential is.
+A save needs no user account: the server holds the credential. **Developer Mode has
+no PIN or token gate**, so a save is available to anyone who can reach the endpoint.
+That is deliberate, and it makes the endpoint the trust boundary.
 
 | | Reads | Writes |
 | --- | --- | --- |
 | Path | PostgREST, publishable key | `POST /api/content`, then the server |
-| Who may do it | Everyone, by design | Anything that can reach the endpoint |
+| Who may do it | Everyone, by design | The server, on behalf of anyone who can reach the endpoint |
 | Holds the credential | No | Yes — server-side only |
 
 ### Security
 
-**There is no authentication in the interface.** Not a PIN, not a Developer Mode, not
-a sign-in form, not a password field. Press **+ ADD**, or a card's **⋮**, and the
-editor opens; press **Save** and it is stored. Nothing is asked for, so there is
-nothing in the page to find or defeat.
+**Developer Mode is open by design.** `src/pages/DeveloperModePage.jsx` renders
+directly; there is no unlock screen, no PIN state, no signed token and nothing in
+`sessionStorage` or `localStorage` that represents access. The old PIN modules,
+`/api/dev-access` and the `DEV_PIN` / `DEV_ACCESS_SECRET` variables have been
+removed. Drafts stay visible only in Developer Mode because public pages read the
+`published*` selectors, not because the page is locked.
 
-Two separate claims, which are easy to conflate and are both asserted in the tests:
+The open page is layered on top of the original protections rather than replacing
+them:
 
 **The database is closed.** Row Level Security is unchanged. An anonymous write with
 the publishable key is refused, exactly as before — `verify-write-protection.mjs`
@@ -253,26 +463,32 @@ performs that write and requires the `401`. The browser makes no direct write at
 which the same suite requires by recording every attempt.
 
 **The endpoint is the trust boundary.** Anything that can reach `/api/content` can
-store a document. That is the unavoidable consequence of "no sign-in UI": a browser
-that can write without authenticating cannot be distinguished from anyone else. It is
-hardened accordingly —
+store a document. Opening Developer Mode does not grant a credential, but it does
+mean the write surface must be protected at the edge if the deployment is public. It
+is hardened accordingly —
 
 | Control | What it does |
 | --- | --- |
 | `ALLOWED_ORIGIN` | A browser cannot forge `Origin`, so this stops another site driving the endpoint through a visitor. Off by default; a wrong guess would break the site rather than protect it. |
-| `CONTENT_WRITE_TOKEN` | An extra shared secret in `x-content-write-token`, for a deployment behind Vercel Firewall or a proxy that injects a header the public cannot set. |
+| `CONTENT_WRITE_TOKEN` | Optional extra shared secret in `x-content-write-token`, for a deployment behind Vercel Firewall or a proxy that injects a header the public cannot set. It is not a Developer Mode gate and the browser never needs to hold it. |
 | Rate limiting | 30 writes a minute per address, per instance. Bounds a runaway loop. |
 | Validation | Method, size (2 MB), JSON, and document shape are all checked before anything reaches Supabase. |
 | Failure honesty | A misconfigured deployment answers `503` and names the missing variable. A refused write is reported as a refusal, never as a save. |
 
-If you need stronger than that, the answer is to put something in front of the
-endpoint — Vercel Deployment Protection or Firewall — rather than to change this code.
+The private hackathon registrations list does not rely on the open page: the GET
+route returns `403 registrations_private` whenever `NODE_ENV=production`, and the
+records are read only through the service-role key on the server. On the local
+development server the list is available so an editor can work without a deployment.
+
+If you need stronger than that, put something in front of `/developer` and `/api/*` —
+Vercel Deployment Protection, Firewall, or university SSO — rather than reintroducing
+a PIN in this code.
 
 `grep` the built `dist/assets/*.js` for a service-role key, a secret, or an
 administrator address and you find none of them. The suite asserts it on every run.
 
 The SQL that records who last saved is shown in
-**⋮ → Edit site content → Editing security**, so nobody has to guess it.
+**Developer Mode → Site settings → Editing security**, so nobody has to guess it.
 
 ### Numbering and letters are automatic
 
@@ -356,7 +572,7 @@ YouTube links instead.
 ### One schema check worth running once
 
 Run this in the Supabase SQL Editor — it is also shown in
-**⋮ → Edit site content → Editing security**:
+**Developer Mode → Site settings → Editing security**:
 
 ```sql
 -- Optional, but recommended: records who last saved.
@@ -378,7 +594,7 @@ lets every visitor see the catalogue without credentials.
 src/store/
   contentStore.js      seed data, persistence, mutations, derived views
   ContentContext.jsx   provider + useExperiments / useExperiment / useActiveStudent
-src/components/ContextMenu.jsx   the reusable three-dot menu (student, footer site menu)
+src/components/ContextMenu.jsx   the reusable three-dot menu (student card)
 src/styles/context-menu.css      its placement, panel and touch target sizes
 src/components/dev/    the panel, the three editors, confirm dialog, form fields
 src/lib/youtube.js     URL parsing and placeholder-URL detection
@@ -415,9 +631,9 @@ player or a dead link.
 
 ## Verification
 
-Fifteen suites ship with the project. They run against the dev server, answer every
-request from a local fixture, and capture every write rather than sending it, so
-none of them can read or damage the live row.
+These suites ship with the original laboratory. They run against the dev server,
+answer every request from a local fixture, and capture every write rather than
+sending it, so none of them can read or damage the live row.
 
 ```bash
 npm run dev                        # in one terminal, port 5173
@@ -442,9 +658,13 @@ node work/a11y.mjs                          # axe-core, WCAG 2.1 A + AA
 node work/verify-migration-behaviour.mjs    #  37 - the one-time migration
 ```
 
-**1,258 checks pass, 0 failures**, and no WCAG 2.1 A/AA violations. Every suite
-prints the escape guard — `ESCAPES: []` — which is the harness refusing anything
-that tried to reach the real project.
+The counts below are the original green baseline — **1,258 checks, no WCAG 2.1 A/AA
+violations** — from before the platform shell was added. They are not the gate for
+the new home page and navigation: parts of those surfaces changed by design, and two
+`verify.mjs` expectations are data-dependent. The platform gate is
+`scripts/smoke.mjs`; see [`docs/testing-report.md`](docs/testing-report.md). Every
+original suite still prints the escape guard — `ESCAPES: []` — which is the harness
+refusing anything that tried to reach the real project.
 
 `work/verify-experiment-management.mjs` is the one that pins the `+ ADD` contract.
 It asserts against the document the database is being asked to hold rather than
@@ -482,13 +702,14 @@ Screenshots land in `work/shots*/`.
 `supabase/migrations/` to a throwaway local PGlite database and prints the policy
 list it ends up with. It never connects to Supabase.
 
-The write-dependent checks do not need credentials. The harness seeds a signed-in
-session locally and answers the token, user, sign-out, storage and content
-endpoints itself, so a save is genuinely exercised end to end — and
-`verify-write-protection.mjs` then repeats the important half with **no** session
-to prove the refusal is real rather than stubbed. There is no sign-in step anywhere,
-so a seeded session is the only way to arrange one; it changes nothing about the
-interface.
+The original write-dependent checks do not need Supabase credentials. Their harness
+answers the token, user, sign-out, storage and content endpoints itself, so a save is
+genuinely exercised end to end — and `verify-write-protection.mjs` then repeats the
+important half with no developer token to prove the refusal is real rather than
+stubbed. Those suites predate the platform, so the current gate is
+`scripts/smoke.mjs`, `scripts/verify-responsive.mjs`,
+`scripts/verify-registration-privacy.mjs` and `scripts/verify-schema.mjs`, with the
+results recorded in [`docs/testing-report.md`](docs/testing-report.md).
 
 Verified live against Supabase before this change:
 
@@ -497,8 +718,6 @@ Verified live against Supabase before this change:
 | Anonymous read of `site_content` | `200` |
 | Anonymous **write** of `site_content` | `401` — RLS enforced |
 | Anonymous **upload** to `lab-assets` | `403` — storage RLS enforced |
-| `service_role` in built bundle | absent |
-| PIN literal in built bundle | absent |
 | `service_role`, secret or administrator address in built bundle | absent |
 
 > The storage policies for `experiments/part-datasets/` have not been read from the

@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import { loadEnv } from 'vite'
 import { createContentWriteHandler } from './server/contentWrite.js'
 import { createAssetUploadHandler, PROXY_MAX_BYTES } from './server/assetUpload.js'
+import { createHackathonRegistrationHandler } from './server/hackathonRegistration.js'
 
 /**
  * Serves /api/content from the dev server.
@@ -127,11 +128,87 @@ function assetUploadEndpoint(env) {
   }
 }
 
+/**
+ * Serves one of the small JSON endpoints from the dev server.
+ *
+ * Hackathon registration has exactly one implementation in server/, wrapped by
+ * Vercel in production and by this plugin locally. Only the adapter differs.
+ */
+function jsonEndpointPlugin(mount, route, handler, env) {
+  return {
+    name: `json-endpoint-${mount.replace(/\W+/g, '-')}`,
+    apply: 'serve',
+    configureServer(server) {
+      /*
+       * Mounted at the root, not at `mount`: Connect strips a mount prefix from
+       * req.url, so `use('/api/content', …)` would compare '/api/content'
+       * against a stripped '/'. Matching the whole path here keeps the adapter
+       * identical in development and production.
+       */
+      server.middlewares.use(async (req, res, next) => {
+        const url = req.url || ''
+        const pathname = url.split('?')[0]
+        if (pathname !== route) return next()
+
+        let bodyText = ''
+        if (req.method === 'POST' || req.method === 'PUT') {
+          const chunks = []
+          let size = 0
+          for await (const chunk of req) {
+            size += chunk.length
+            if (size > 64 * 1024) {
+              res.statusCode = 413
+              res.setHeader('content-type', 'application/json')
+              res.end(JSON.stringify({ error: 'too_large', message: 'That request is too large.' }))
+              return
+            }
+            chunks.push(chunk)
+          }
+          bodyText = Buffer.concat(chunks).toString('utf8')
+        }
+
+        const result = await handler({
+          method: req.method,
+          url,
+          headers: req.headers,
+          bodyText,
+          env,
+        })
+
+        res.statusCode = result.status
+        res.setHeader('content-type', 'application/json')
+        res.setHeader('cache-control', 'no-store')
+        res.end(JSON.stringify(result.body))
+      })
+    },
+  }
+}
+
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), '')
+  /*
+   * `loadEnv` reads the .env files. NODE_ENV is added explicitly because the
+   * registration list is local-development-only: in a production deployment the
+   * private records must not be readable by an unauthenticated browser.
+   */
+  const env = {
+    ...loadEnv(mode, process.cwd(), ''),
+    NODE_ENV: process.env.NODE_ENV || mode,
+  }
 
   return {
-    plugins: [react(), contentWriteEndpoint(env), assetUploadEndpoint(env)],
+    plugins: [
+      react(),
+      contentWriteEndpoint(env),
+      assetUploadEndpoint(env),
+      jsonEndpointPlugin(
+        '/api/hackathon-registration',
+        '/api/hackathon-registration',
+        createHackathonRegistrationHandler({
+          remoteAddress: (req) => req.socket?.remoteAddress || 'unknown',
+        }),
+        env,
+      ),
+    ],
     server: {
       port: 5173,
       strictPort: false,

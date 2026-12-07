@@ -1,30 +1,19 @@
 import { Link } from 'react-router-dom'
-import { FOOTER_LINKS } from '../config/site.js'
 import { useContent } from '../store/ContentContext.jsx'
-import ContextMenu from './ContextMenu.jsx'
 
+/**
+ * Institutional footer.
+ *
+ * Groups the platform by what a visitor is trying to do: choose a subject,
+ * reach a portal, or find the university.
+ */
 export default function SiteFooter() {
-  const { site, isDefaultLogo, requestEdit } = useContent()
-
-  /*
-   * The site editor used to be reached from the large institutional header
-   * card. That card was removed from the homepage as a duplicate of the top
-   * header, so its one action moves here: the footer already displays the
-   * university, laboratory and subject copy this editor changes.
-   */
-  const siteMenu = [
-    {
-      key: 'edit-site',
-      label: 'Edit site content',
-      icon: 'fileText',
-      onSelect: () => requestEdit({ kind: 'site' }),
-    },
-  ]
+  const { site } = useContent()
 
   return (
     <footer className="site-footer">
-      <div className="container site-footer__inner">
-        <div className="site-footer__brand">
+      <div className="container site-footer__top">
+        <div className="site-footer__brand-block">
           <span className="site-footer__logo">
             <img
               src={site.logo.src}
@@ -43,31 +32,50 @@ export default function SiteFooter() {
           </div>
         </div>
 
-        <nav className="site-footer__links" aria-label="Footer">
-          {FOOTER_LINKS.map((link) => (
-            <Link className="site-footer__link" key={link.label} to={link.to}>
-              {link.label}
-            </Link>
-          ))}
+        <nav className="site-footer__col" aria-label="Subjects">
+          <p className="site-footer__heading">Subjects</p>
+          <Link className="site-footer__link" to="/subjects/data-science">
+            Data Science
+          </Link>
+          <Link className="site-footer__link" to="/subjects/cloud-computing">
+            Cloud Computing
+          </Link>
+          <Link className="site-footer__link" to="/subjects">
+            All subject portals
+          </Link>
         </nav>
+
+        <nav className="site-footer__col" aria-label="Platform">
+          <p className="site-footer__heading">Platform</p>
+          <Link className="site-footer__link" to="/hackathon">
+            Hackathon
+          </Link>
+          <Link className="site-footer__link" to="/projects">
+            Projects
+          </Link>
+          <Link className="site-footer__link" to="/skill-learn">
+            Skill Learn
+          </Link>
+          <Link className="site-footer__link" to="/careers">
+            Careers
+          </Link>
+        </nav>
+
+        <div className="site-footer__col">
+          <p className="site-footer__heading">University</p>
+          <p className="site-footer__text">{site.location}</p>
+          <p className="site-footer__text">{site.labNameDisplay}</p>
+          <Link className="site-footer__link" to="/developer">
+            Developer Mode
+          </Link>
+        </div>
       </div>
 
       <div className="container site-footer__base">
         <span>
-          &copy; {new Date().getFullYear()} {site.universityName}. Laboratory records are for
-          academic use.
+          &copy; {new Date().getFullYear()} {site.universityName}. Academic content is published
+          for teaching and laboratory use.
         </span>
-        <div className="site-footer__meta">
-          <span className="mono">
-            {site.subjectCodeLabel}: {site.subjectCode}
-          </span>
-          <ContextMenu
-            className="site-footer__menu"
-            label="Site content options"
-            items={siteMenu}
-            size={15}
-          />
-        </div>
       </div>
     </footer>
   )

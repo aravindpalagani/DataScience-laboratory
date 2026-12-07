@@ -122,7 +122,22 @@ const WRITE_ENDPOINT = '/api/content'
  */
 export async function saveRemoteState(state) {
   if (!isSupabaseConfigured) {
-    return { ok: true, message: 'Saved to this browser only - Supabase is not configured.' }
+    /*
+     * No Supabase: this is the local/offline path. The browser cache is the
+     * only store, so it must actually receive the document before the save is
+     * reported. Without this the toast said "saved to this browser" and a
+     * reload silently restored the seed.
+     */
+    const saved = saveLocalCache(state)
+    return saved.ok
+      ? { ok: true, message: 'Saved to this browser only - Supabase is not configured.' }
+      : {
+          ok: false,
+          reason: 'cache_full',
+          message:
+            saved.message ||
+            'This browser could not store the change. Nothing was saved.',
+        }
   }
 
   let response

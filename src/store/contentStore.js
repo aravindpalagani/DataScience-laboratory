@@ -26,6 +26,14 @@ import { SITE, STUDENT } from '../config/site.js'
 import { isValidYouTubeId } from '../lib/format.js'
 import { parseYouTubeId } from '../lib/youtube.js'
 import { normaliseFile, normaliseFileList } from '../lib/files.js'
+import {
+  createPlatformSeed,
+  normaliseCareers,
+  normaliseHackathons,
+  normaliseLearningPaths,
+  normaliseShowcaseProjects,
+  normaliseSubjects,
+} from './platformStore.js'
 
 /*
  * Re-exported so the store remains the single import site for callers that
@@ -159,12 +167,24 @@ function seedSite() {
 }
 
 export function createSeedState() {
+  const platform = createPlatformSeed()
   return {
     version: SCHEMA_VERSION,
     site: seedSite(),
     students: seedStudents(),
     activeStudentId: ACTIVE_STUDENT_ID,
     experiments: seedExperiments(),
+    /*
+     * Platform collections. They live at the top level because they are not
+     * institutional copy: each is a first-class catalogue with its own
+     * publishing state. A document written before these existed normalises to
+     * the seeded defaults rather than losing the rest of its content.
+     */
+    subjects: platform.subjects,
+    hackathons: platform.hackathons,
+    showcaseProjects: platform.showcaseProjects,
+    learningPaths: platform.learningPaths,
+    careers: platform.careers,
   }
 }
 
@@ -286,6 +306,24 @@ export function normaliseStoredDocument(parsed) {
       experimentFile: normaliseFile(experiment.experimentFile),
       datasetFile: normaliseFile(experiment.datasetFile),
     })),
+    /*
+     * Platform collections fall back to the seed on a document that predates
+     * them. That keeps the original Data Science catalogue and every saved edit
+     * intact, while the new portals still render their default subject records.
+     * An explicitly empty array is preserved - "empty" is a real state and must
+     * never be mistaken for "missing".
+     */
+    subjects: parsed.subjects === undefined
+      ? createPlatformSeed().subjects
+      : normaliseSubjects(parsed.subjects),
+    hackathons: normaliseHackathons(parsed.hackathons),
+    showcaseProjects: parsed.showcaseProjects === undefined
+      ? createPlatformSeed().showcaseProjects
+      : normaliseShowcaseProjects(parsed.showcaseProjects),
+    learningPaths: parsed.learningPaths === undefined
+      ? createPlatformSeed().learningPaths
+      : normaliseLearningPaths(parsed.learningPaths),
+    careers: normaliseCareers(parsed.careers),
   }
 }
 

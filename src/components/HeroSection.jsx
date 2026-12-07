@@ -3,70 +3,72 @@ import Icon from './Icon.jsx'
 import StudentIdCard from './StudentIdCard.jsx'
 
 /**
- * Data Science Laboratory hero section.
+ * Home hero.
  *
- * Left: headline, description, two calls to action and the catalogue counts.
- * Right: the existing student ID card, in the space that used to hold the
- * pointer-reactive data visualisation. The card is the same component used
- * elsewhere (and still carries its own edit menu) - it is only repositioned.
+ * The student identity card stays exactly where it was - in the right column,
+ * with its own edit menu - while the copy now introduces the whole university
+ * platform rather than only the Data Science laboratory.
  */
-export default function HeroSection({ experimentCount = 0, moduleCount = 0 }) {
+export default function HeroSection({
+  subjectCount = 0,
+  projectCount = 0,
+  hackathonCount = 0,
+  experimentCount = 0,
+}) {
   return (
-    <section className="hero" aria-labelledby="hero-title">
+    <section className="hero hero--platform" aria-labelledby="hero-title">
       <div className="hero__inner">
-        {/* ---- left: copy ---- */}
         <div className="hero__copy">
           <span className="hero__eyebrow">
-            <Icon name="flask" size={14} strokeWidth={1.8} />
-            Mohan Babu University &middot; Data Science Laboratory
+            <Icon name="sparkles" size={14} strokeWidth={1.8} />
+            Mohan Babu University &middot; Digital learning platform
           </span>
 
           <h1 className="hero__title" id="hero-title">
-            Explore the World of Data Science
+            One campus.
+            <br />
+            Every pathway.
           </h1>
 
           <p className="hero__description">
-            Learn Python, explore datasets, visualise insights and experiment
-            with real-world data analysis in an interactive digital laboratory.
+            Move between subjects, build in hackathons, publish student projects and follow a
+            structured path from first principles to a working result. The Data Science
+            Laboratory is still here, now part of a larger academic platform.
           </p>
 
           <div className="hero__actions">
-            <Link
-              to="/#experiments"
-              className="btn btn--primary"
-              style={{ paddingInline: 'var(--sp-7)' }}
-            >
+            <Link className="btn btn--primary" to="/subjects">
               <span className="btn__plus" aria-hidden="true">
-                <Icon name="arrowRight" size={16} strokeWidth={2} />
+                <Icon name="grid" size={16} strokeWidth={1.9} />
               </span>
-              Explore Experiments
+              Explore subjects
             </Link>
-            <Link
-              to="/modules"
-              className="btn btn--ghost"
-              style={{ paddingInline: 'var(--sp-7)' }}
-            >
-              Explore Modules
+            <Link className="btn btn--ghost" to="/skill-learn">
+              Browse Skill Learn
+              <Icon name="arrowRight" size={15} />
             </Link>
           </div>
 
           <div className="hero__stats">
             <span className="hero__stat">
+              <span className="hero__stat__value">{subjectCount}</span>
+              <span className="hero__stat__label">subjects</span>
+            </span>
+            <span className="hero__stat">
               <span className="hero__stat__value">{experimentCount}</span>
               <span className="hero__stat__label">experiments</span>
             </span>
             <span className="hero__stat">
-              <span className="hero__stat__value">{moduleCount}</span>
-              <span className="hero__stat__label">modules</span>
+              <span className="hero__stat__value">{projectCount}</span>
+              <span className="hero__stat__label">projects</span>
             </span>
             <span className="hero__stat">
-              <span className="hero__stat__value">Python</span>
-              <span className="hero__stat__label">notebooks</span>
+              <span className="hero__stat__value">{hackathonCount}</span>
+              <span className="hero__stat__label">live events</span>
             </span>
           </div>
         </div>
 
-        {/* ---- right: the existing student identification card ---- */}
         <aside className="hero__student" id="student" aria-label="Student identification">
           <StudentIdCard />
         </aside>
@@ -74,4 +76,3 @@ export default function HeroSection({ experimentCount = 0, moduleCount = 0 }) {
     </section>
   )
 }
-

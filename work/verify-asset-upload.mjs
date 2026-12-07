@@ -163,8 +163,8 @@ console.log('\n2. The browser cannot choose a path')
   })
   check('an absolute path is refused', absolute.status === 400, JSON.stringify(absolute.body))
 
-  check('the allowlist is exactly the app\'s eight folders',
-    Object.keys(FOLDER_PREFIX).length === 8, Object.keys(FOLDER_PREFIX).join(','))
+  check('the allowlist is exactly the app\'s ten folders',
+    Object.keys(FOLDER_PREFIX).length === 10, Object.keys(FOLDER_PREFIX).join(','))
 
   for (const folder of Object.keys(FOLDER_PREFIX)) {
     check(`the ${folder} folder is a managed path`,
@@ -870,8 +870,8 @@ console.log('\n14. Security')
     sneaky.body?.path)
 
   /* And the folder allowlist is unchanged apart from the one intended addition. */
-  check('the folder allowlist still has exactly eight entries',
-    Object.keys(FOLDER_PREFIX).length === 8, Object.keys(FOLDER_PREFIX).join(', '))
+  check('the folder allowlist still has exactly ten entries',
+    Object.keys(FOLDER_PREFIX).length === 10, Object.keys(FOLDER_PREFIX).join(', '))
   check('and the new one is moduleFile, not a second video folder',
     FOLDER_PREFIX.moduleFile === 'modules' && !('experimentVideo' in FOLDER_PREFIX),
     'unexpected folder set')

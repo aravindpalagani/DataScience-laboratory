@@ -25,6 +25,36 @@ import {
 } from './contentStore.js'
 
 import {
+  createEmptyCareer,
+  createEmptyHackathon,
+  createEmptyLearningPath,
+  createEmptyShowcaseProject,
+  createEmptySubjectEntry,
+  removeCareer,
+  removeHackathon,
+  removeLearningPath,
+  removeShowcaseProject,
+  removeSubject,
+  removeSubjectEntry,
+  selectCareers,
+  selectHackathons,
+  selectLearningPaths,
+  selectPublishedCareers,
+  selectPublishedHackathons,
+  selectPublishedLearningPaths,
+  selectPublishedProjects,
+  selectPublishedSubjects,
+  selectShowcaseProjects,
+  selectSubjects,
+  upsertCareer,
+  upsertHackathon,
+  upsertLearningPath,
+  upsertShowcaseProject,
+  upsertSubject,
+  upsertSubjectEntry,
+} from './platformStore.js'
+
+import {
   fetchRemoteState,
   loadCachedState,
   migrateLocalToRemote,
@@ -210,22 +240,17 @@ export function ContentProvider({ children }) {
    * Editing requests - ONE shared entry point for every editor
    * ====================================================================== */
   /*
-   * There is no prompt in the interface at all - no PIN, no Developer Mode, no
-   * sign-in form - so there is no client-side "unlocked" state to keep either.
-   * `requestEdit` does one thing: it records what the visitor asked to edit and
-   * opens the surface. That is all it has ever done at heart, and now it is all it
-   * does outright.
+   * Editing is reached by asking for one specific thing, never by switching on
+   * a global mode. `requestEdit` records what the visitor asked to edit and
+   * opens the surface.
    *
-   * Nothing here decides whether a save may be sent. That is settled in the
-   * database, by Row Level Security, and the answer is reported honestly rather
-   * than hidden: see `persist` and `saveRemoteState`. Opening an editor therefore
-   * grants nothing, and needs to grant nothing, for it to be correct.
-   *
-   * Every entry point - "+ ADD", Student, Site - calls this, so there is one place
-   * that knows what the visitor wants to edit and one surface that opens.
+   * Developer Mode has no PIN, password or token gate. The server still owns the
+   * service-role key, validates the document and applies the origin/rate checks;
+   * opening an editor grants no credential. Every entry point - "+ ADD", Student,
+   * Site, Developer Mode - calls this, so there is one place that knows what the
+   * visitor wants to edit and one surface that opens.
    */
 
-  /* ------------------------------------------- what the visitor asked to edit */
   /*
    * A card's three-dot menu and the "+ ADD" button both end up here.
    *
@@ -245,11 +270,14 @@ export function ContentProvider({ children }) {
   const requestSeq = useRef(0)
 
   /** Puts a request in front of the editor surface and opens it. */
-  const requestEdit = useCallback((request) => {
+  const openEditRequest = useCallback((request) => {
     requestSeq.current += 1
     setEditRequest({ ...request, seq: requestSeq.current })
     setEditorOpen(true)
   }, [])
+
+  /** The single entry point every edit control uses. */
+  const requestEdit = useCallback((request) => openEditRequest(request), [openEditRequest])
 
   /* Cleared once the surface closes, so it cannot be replayed. */
   const clearEditRequest = useCallback(() => setEditRequest(null), [])
@@ -310,8 +338,20 @@ export function ContentProvider({ children }) {
   const activeStudent = useMemo(() => selectActiveStudent(state), [state])
   const storage = useMemo(() => measureState(state), [state])
 
+  const subjects = useMemo(() => selectSubjects(state), [state])
+  const publishedSubjects = useMemo(() => selectPublishedSubjects(state), [state])
+  const hackathons = useMemo(() => selectHackathons(state), [state])
+  const publishedHackathons = useMemo(() => selectPublishedHackathons(state), [state])
+  const showcaseProjects = useMemo(() => selectShowcaseProjects(state), [state])
+  const publishedProjects = useMemo(() => selectPublishedProjects(state), [state])
+  const learningPaths = useMemo(() => selectLearningPaths(state), [state])
+  const publishedLearningPaths = useMemo(() => selectPublishedLearningPaths(state), [state])
+  const careers = useMemo(() => selectCareers(state), [state])
+  const publishedCareers = useMemo(() => selectPublishedCareers(state), [state])
+
   const getExperimentById = useCallback((id) => selectExperimentById(state, id), [state])
   const getModuleById = useCallback((id) => modules.find((m) => m.id === id) ?? null, [modules])
+  const getSubjectById = useCallback((id) => subjects.find((entry) => entry.id === id) ?? null, [subjects])
 
 
   /* ----------------------------- actions ----------------------------- */
@@ -442,6 +482,51 @@ export function ContentProvider({ children }) {
             }),
           })
         }),
+
+      /* ------------------------- platform records ------------------------- */
+      /*
+       * Every platform collection goes through the same `commit`, so a hackathon,
+       * a project, a path, a career or a subject is persisted by the same
+       * /api/content write as an experiment edit. There is no second admin store.
+       */
+      saveSubject: (subject) =>
+        commit((prev) => upsertSubject(prev, subject), { successMessage: 'Subject saved.' }),
+      deleteSubject: (id) =>
+        commit((prev) => removeSubject(prev, id), { successMessage: 'Subject deleted.' }),
+
+      saveHackathon: (hackathon) =>
+        commit((prev) => upsertHackathon(prev, hackathon), { successMessage: 'Hackathon saved.' }),
+      deleteHackathon: (id) =>
+        commit((prev) => removeHackathon(prev, id), { successMessage: 'Hackathon deleted.' }),
+      beginHackathonDraft: () => createEmptyHackathon(),
+
+      saveProject: (project) =>
+        commit((prev) => upsertShowcaseProject(prev, project), { successMessage: 'Project saved.' }),
+      deleteProject: (id) =>
+        commit((prev) => removeShowcaseProject(prev, id), { successMessage: 'Project deleted.' }),
+      beginProjectDraft: () => createEmptyShowcaseProject(),
+
+      saveLearningPath: (path) =>
+        commit((prev) => upsertLearningPath(prev, path), { successMessage: 'Learning path saved.' }),
+      deleteLearningPath: (id) =>
+        commit((prev) => removeLearningPath(prev, id), { successMessage: 'Learning path deleted.' }),
+      beginLearningPathDraft: () => createEmptyLearningPath(),
+
+      saveCareer: (career) =>
+        commit((prev) => upsertCareer(prev, career), { successMessage: 'Career saved.' }),
+      deleteCareer: (id) =>
+        commit((prev) => removeCareer(prev, id), { successMessage: 'Career deleted.' }),
+      beginCareerDraft: () => createEmptyCareer(),
+
+      beginSubjectEntryDraft: () => createEmptySubjectEntry(),
+      saveSubjectEntry: (subjectId, sectionId, entry) =>
+        commit((prev) => upsertSubjectEntry(prev, subjectId, sectionId, entry), {
+          successMessage: 'Section entry saved.',
+        }),
+      deleteSubjectEntry: (subjectId, sectionId, entryId) =>
+        commit((prev) => removeSubjectEntry(prev, subjectId, sectionId, entryId), {
+          successMessage: 'Section entry deleted.',
+        }),
     }),
     [commit, state.experiments.length, modules.length],
   )
@@ -460,8 +545,24 @@ export function ContentProvider({ children }) {
       activeStudentId: state.activeStudentId,
       getExperimentById,
       getModuleById,
+      getSubjectById,
       searchExperiments: (query) => searchExperiments(experiments, query),
       storage,
+
+      /* multi-subject platform */
+      subjects,
+      publishedSubjects,
+      hackathons,
+      publishedHackathons,
+      showcaseProjects,
+      publishedProjects,
+      learningPaths,
+      publishedLearningPaths,
+      careers,
+      publishedCareers,
+
+      /* Developer Mode */
+      canEdit: true,
 
       /* the editor surface, and the one request that opens it */
       editorOpen,
@@ -505,7 +606,18 @@ export function ContentProvider({ children }) {
       activeStudent,
       getExperimentById,
       getModuleById,
+      getSubjectById,
       storage,
+      subjects,
+      publishedSubjects,
+      hackathons,
+      publishedHackathons,
+      showcaseProjects,
+      publishedProjects,
+      learningPaths,
+      publishedLearningPaths,
+      careers,
+      publishedCareers,
       editorOpen,
       closeEditor,
       editRequest,
