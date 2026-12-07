@@ -84,7 +84,6 @@ export default function DeveloperModePage() {
     storage,
     requestExperimentsManager,
     requestModulesManager,
-    requestEdit,
   } = content
 
   const [searchParams, setSearchParams] = useSearchParams()
@@ -218,38 +217,7 @@ export default function DeveloperModePage() {
 
   return (
     <>
-      <div className="admin-head">
-        <div>
-          <span className="badge badge--navy">
-            <Icon name="fileText" size={12} />
-            Developer Mode
-          </span>
-          <h1 className="admin-head__title">Platform management</h1>
-          <p className="admin-head__lead">
-            Every record here is published to the same content document the public site
-            reads. Drafts stay hidden from visitors; every save is confirmed by the server.
-          </p>
-        </div>
-        <div className="admin-head__actions">
-          <span className="chip">
-            <Icon name="checkCircle" size={13} />
-            Open editing · saves validated by the server
-          </span>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => requestEdit({ kind: 'site' })}
-            title="Edit university copy, logo and site-wide tools"
-          >
-            <Icon name="fileText" size={15} />
-            Site settings
-          </button>
-          <Link className="btn btn--ghost" to="/">
-            <Icon name="arrowLeft" size={15} />
-            View site
-          </Link>
-        </div>
-      </div>
+      <h1 className="visually-hidden">Developer Mode dashboard</h1>
 
       <nav className="admin-tabs" aria-label="Developer Mode sections">
         {TABS.map((entry) => (

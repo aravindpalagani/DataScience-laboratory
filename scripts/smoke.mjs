@@ -36,7 +36,7 @@ const ROUTES = [
   ['/skill-learn', 'Skill Learn'],
   ['/skill-learn/python-pandas-foundations', 'Python and pandas Foundations'],
   ['/careers', 'Careers'],
-  ['/developer', 'Platform management'],
+  ['/developer', 'Original laboratory editors'],
   ['/modules', 'Modules'],
   ['/tools', 'Tools'],
   ['/resources', 'Resources'],
@@ -111,6 +111,54 @@ try {
   record('navigation', 'fail', error.message)
 }
 
+/* The five removed UI sections must not be rendered anywhere. */
+try {
+  const selectors = ['.uni-card', '.platform-intro', '.quick-nav', '.site-footer', '.admin-head']
+
+  await page.goto(`${BASE}/`, { waitUntil: 'networkidle' })
+  const home = await page.evaluate((removed) => {
+    const text = document.body.innerText
+    return {
+      containers: removed.filter((selector) => document.querySelector(selector)),
+      footers: document.querySelectorAll('footer').length,
+      introCopy: /A connected academic platform/i.test(text),
+      quickCopy: /Go straight to the work/i.test(text),
+    }
+  }, selectors)
+
+  await page.goto(`${BASE}/developer`, { waitUntil: 'networkidle' })
+  const developer = await page.evaluate(() => {
+    const text = document.body.innerText
+    return {
+      intro: Boolean(document.querySelector('.admin-head')),
+      heading: text.includes('Platform management'),
+      status: text.includes('Open editing'),
+      settings: text.includes('Site settings'),
+      viewSite: text.includes('View site'),
+    }
+  })
+
+  const leftovers = [
+    ...home.containers,
+    home.footers ? 'footer' : '',
+    home.introCopy ? 'platform intro copy' : '',
+    home.quickCopy ? 'quick navigation copy' : '',
+    developer.intro ? 'developer intro container' : '',
+    developer.heading ? 'developer heading' : '',
+    developer.status ? 'developer status' : '',
+    developer.settings ? 'site settings button' : '',
+    developer.viewSite ? 'view site link' : '',
+  ].filter(Boolean)
+
+  record(
+    'removed sections absent',
+    leftovers.length ? 'fail' : 'ok',
+    leftovers.length ? leftovers.join(', ') : '',
+  )
+} catch (error) {
+  record('removed sections absent', 'fail', error.message)
+}
+
 /* Desktop overflow. */
 try {
   await page.setViewportSize({ width: 1440, height: 960 })
@@ -155,7 +203,7 @@ try {
       /dev-token|devaccess|devmode|pin/i.test(key),
     ),
   )
-  if (!body.includes('Platform management')) {
+  if (!body.includes('Original laboratory editors')) {
     record('developer direct access', 'fail', 'dashboard did not render')
   } else if (body.includes('Unlock Developer Mode') || pinFields > 0) {
     record('developer direct access', 'fail', 'a PIN or unlock screen is still present')

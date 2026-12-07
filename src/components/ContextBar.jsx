@@ -4,6 +4,7 @@ import Breadcrumbs from './Breadcrumbs.jsx'
 import Icon from './Icon.jsx'
 import { getSectionById } from '../data/experiments.js'
 import { useContent } from '../store/ContentContext.jsx'
+import { SUBJECT_SECTIONS } from '../store/platformStore.js'
 
 /**
  * Sticky context bar: Back, Home and the breadcrumb trail.
@@ -15,16 +16,42 @@ import { useContent } from '../store/ContentContext.jsx'
 export default function ContextBar() {
   const navigate = useNavigate()
   const location = useLocation()
-  const { getExperimentById, getModuleById } = useContent()
+  const {
+    getExperimentById,
+    getModuleById,
+    getSubjectById,
+    hackathons,
+    showcaseProjects,
+    learningPaths,
+    careers,
+  } = useContent()
 
   const homeIndex = window.history.state?.idx ?? 0
   const canGoBack = homeIndex > 0
 
   // Crumbs are derived from the live catalogue, so a renamed or deleted
-  // experiment cannot leave a stale trail behind.
+  // record cannot leave a stale trail behind.
   const { crumbs, fallbackTo } = useMemo(
-    () => buildCrumbs(location.pathname, getExperimentById, getModuleById),
-    [location.pathname, getExperimentById, getModuleById],
+    () =>
+      buildCrumbs(location.pathname, {
+        getExperimentById,
+        getModuleById,
+        getSubjectById,
+        hackathons,
+        showcaseProjects,
+        learningPaths,
+        careers,
+      }),
+    [
+      location.pathname,
+      getExperimentById,
+      getModuleById,
+      getSubjectById,
+      hackathons,
+      showcaseProjects,
+      learningPaths,
+      careers,
+    ],
   )
 
   const goBack = useCallback(() => {
@@ -69,7 +96,18 @@ export default function ContextBar() {
 }
 
 /** Derives the trail and the back-fallback from the current URL alone. */
-function buildCrumbs(pathname, getExperimentById, getModuleById) {
+function buildCrumbs(
+  pathname,
+  {
+    getExperimentById,
+    getModuleById,
+    getSubjectById,
+    hackathons,
+    showcaseProjects,
+    learningPaths,
+    careers,
+  },
+) {
   const segments = pathname.split('/').filter(Boolean)
 
   if (segments.length === 0) {
@@ -77,22 +115,38 @@ function buildCrumbs(pathname, getExperimentById, getModuleById) {
   }
 
   /*
-   * The four information pages are top-level destinations. Without an explicit
-   * branch they fall through to the "Page not found" trail even while the page
-   * itself renders, because only /modules and /experiments had a trail.
+   * Subject routes mirror the nested route table: the directory, a subject
+   * dashboard, then one of the six sections. Labels come from the subject
+   * record and SUBJECT_SECTIONS, so a new subject or section needs no route
+   * branch here.
    */
-  const staticPages = {
-    tools: 'Tools',
-    projects: 'Projects',
-    resources: 'Resources',
-    lab: 'Lab',
-  }
+  if (segments[0] === 'subjects' && segments.length <= 3) {
+    const crumbs = [
+      { label: 'Home', to: '/' },
+      { label: 'Subjects', to: '/subjects' },
+    ]
 
-  if (segments.length === 1 && staticPages[segments[0]]) {
-    return {
-      crumbs: [{ label: 'Home', to: '/' }, { label: staticPages[segments[0]] }],
-      fallbackTo: '/',
+    if (!segments[1]) {
+      return { crumbs, fallbackTo: '/' }
     }
+
+    const subject = getSubjectById(segments[1])
+    if (!subject) {
+      return { crumbs, fallbackTo: '/subjects' }
+    }
+
+    crumbs.push({ label: subject.name, to: `/subjects/${subject.id}` })
+
+    if (!segments[2]) {
+      return { crumbs, fallbackTo: '/subjects' }
+    }
+
+    const section = SUBJECT_SECTIONS.find((entry) => entry.id === segments[2])
+    if (section) {
+      crumbs.push({ label: section.label })
+    }
+
+    return { crumbs, fallbackTo: `/subjects/${subject.id}` }
   }
 
   /*
@@ -127,6 +181,62 @@ function buildCrumbs(pathname, getExperimentById, getModuleById) {
     }
 
     return { crumbs, fallbackTo: '/modules' }
+  }
+
+  /*
+   * The remaining navigation destinations each have their own trail. Detail
+   * pages take their label from the live record, so a renamed event, project,
+   * path or vacancy keeps an accurate trail, and an id that no longer exists
+   * falls back to its list page rather than claiming the URL is unknown.
+   */
+  const destinations = {
+    hackathon: { label: 'Hackathon', path: '/hackathon', records: hackathons },
+    projects: { label: 'Projects', path: '/projects', records: showcaseProjects },
+    'skill-learn': { label: 'Skill Learn', path: '/skill-learn', records: learningPaths },
+    careers: { label: 'Careers', path: '/careers', records: careers },
+  }
+
+  /* Single-segment redirects, for the moment before Navigate replaces the URL. */
+  const destinationAliases = {
+    hackathons: 'hackathon',
+    skills: 'skill-learn',
+    career: 'careers',
+  }
+
+  const destinationKey =
+    segments.length === 1 ? destinationAliases[segments[0]] || segments[0] : segments[0]
+  const destination = destinations[destinationKey]
+  if (destination) {
+    const crumbs = [
+      { label: 'Home', to: '/' },
+      { label: destination.label, to: destination.path },
+    ]
+
+    if (!segments[1]) {
+      return { crumbs, fallbackTo: '/' }
+    }
+
+    const record = destination.records.find((entry) => entry.id === segments[1])
+    if (record) {
+      crumbs.push({ label: record.title })
+    }
+
+    return { crumbs, fallbackTo: destination.path }
+  }
+
+  /* The remaining top-level destinations that are pages in their own right. */
+  const sectionPages = {
+    tools: 'Tools',
+    resources: 'Resources',
+    lab: 'Lab',
+    developer: 'Developer Mode',
+  }
+
+  if (segments.length === 1 && sectionPages[segments[0]]) {
+    return {
+      crumbs: [{ label: 'Home', to: '/' }, { label: sectionPages[segments[0]] }],
+      fallbackTo: '/',
+    }
   }
 
   if (segments[0] !== 'experiments') {

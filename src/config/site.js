@@ -81,12 +81,3 @@ export const PRIMARY_NAV = [
 
 /** Kept as a compatibility export for any code that still imports NAV_LINKS. */
 export const NAV_LINKS = PRIMARY_NAV
-
-export const FOOTER_LINKS = [
-  { to: '/subjects', label: 'Subjects' },
-  { to: '/hackathon', label: 'Hackathon' },
-  { to: '/projects', label: 'Projects' },
-  { to: '/skill-learn', label: 'Skill Learn' },
-  { to: '/careers', label: 'Careers' },
-  { to: '/developer', label: 'Developer Mode' },
-]

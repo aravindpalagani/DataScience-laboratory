@@ -64,8 +64,8 @@
  * The panel.
  *
  * Fixed-positioned and portalled to <body>. This is not decoration: `.id-card`
- * and `.uni-card` both use `overflow: hidden` to clip their decorative borders,
- * and an absolutely positioned panel inside either was cut off by its own card -
+ * uses `overflow: hidden` to clip its decorative borders, and an absolutely
+ * positioned panel inside it was cut off by its own card -
  * measured 190x55 while rendering nothing. Nothing can clip a fixed child of the
  * body, which is what makes one component work on all five placements.
  *

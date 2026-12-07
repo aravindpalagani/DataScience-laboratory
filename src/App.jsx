@@ -4,7 +4,6 @@ import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-do
 import ContextBar from './components/ContextBar.jsx'
 import EditToolbar from './components/dev/EditToolbar.jsx'
 import ScrollToTop from './components/ScrollToTop.jsx'
-import SiteFooter from './components/SiteFooter.jsx'
 import SiteHeader from './components/SiteHeader.jsx'
 import { ContentProvider } from './store/ContentContext.jsx'
 import { ToastProvider } from './store/toast.jsx'
@@ -157,8 +156,6 @@ function Shell() {
           </div>
         </div>
       </main>
-
-      <SiteFooter />
 
       {/*
         The editor surface. It renders nothing until something asks for an editor,

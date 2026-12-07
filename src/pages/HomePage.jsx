@@ -5,7 +5,6 @@ import ExperimentCarousel from '../components/ExperimentCarousel.jsx'
 import HeroSection from '../components/HeroSection.jsx'
 import Icon from '../components/Icon.jsx'
 import SearchBar from '../components/SearchBar.jsx'
-import UniversityHeaderCard from '../components/UniversityHeaderCard.jsx'
 import { useAddedExperiments } from '../hooks/useAddedExperiments.js'
 import { searchExperiments as filterExperiments } from '../data/experiments.js'
 import { useContent, useExperiments } from '../store/ContentContext.jsx'
@@ -93,42 +92,6 @@ export default function HomePage() {
         projectCount={publishedProjects.length}
         hackathonCount={liveEvents.length}
       />
-
-      <div className="home-section">
-        <UniversityHeaderCard />
-      </div>
-
-      <section className="platform-intro" aria-labelledby="platform-intro-title">
-        <div className="platform-intro__lead">
-          <span className="eyebrow">A connected academic platform</span>
-          <h2 className="platform-intro__title" id="platform-intro-title">
-            Built around what students actually do next.
-          </h2>
-        </div>
-        <div className="platform-intro__points">
-          <div>
-            <span className="platform-intro__icon">
-              <Icon name="layers" size={20} />
-            </span>
-            <h3>Subject portals</h3>
-            <p>Each subject owns its experiments, modules, tools and resources.</p>
-          </div>
-          <div>
-            <span className="platform-intro__icon">
-              <Icon name="sparkles" size={20} />
-            </span>
-            <h3>Build and compete</h3>
-            <p>Hackathons and project work turn coursework into something public.</p>
-          </div>
-          <div>
-            <span className="platform-intro__icon">
-              <Icon name="briefcase" size={20} />
-            </span>
-            <h3>Move toward work</h3>
-            <p>Structured learning paths lead to verified internships and jobs.</p>
-          </div>
-        </div>
-      </section>
 
       <section className="home-section" id="subjects" aria-labelledby="home-subjects-title">
         <div className="section-heading">
@@ -383,36 +346,6 @@ export default function HomePage() {
             </button>
           </div>
         )}
-      </section>
-
-      <section className="home-section" aria-labelledby="home-quick-title">
-        <div className="section-heading">
-          <div>
-            <span className="eyebrow">Quick navigation</span>
-            <h2 className="section-heading__title" id="home-quick-title">
-              Go straight to the work
-            </h2>
-          </div>
-        </div>
-        <div className="quick-nav">
-          {[
-            { to: '/modules', icon: 'layers', title: 'Modules', text: 'Lecture notes, slides and worksheets.' },
-            { to: '/tools', icon: 'terminal', title: 'Tools', text: 'The libraries and environments used in the lab.' },
-            { to: '/resources', icon: 'database', title: 'Resources', text: 'Datasets, notebooks and reference documentation.' },
-            { to: '/lab', icon: 'code', title: 'Lab', text: 'Setup, execution and working practices.' },
-          ].map((item) => (
-            <Link className="quick-nav__card" key={item.to} to={item.to}>
-              <span className="quick-nav__icon">
-                <Icon name={item.icon} size={20} />
-              </span>
-              <span>
-                <span className="quick-nav__title">{item.title}</span>
-                <span className="quick-nav__text">{item.text}</span>
-              </span>
-              <Icon name="arrowUpRight" size={16} className="quick-nav__go" />
-            </Link>
-          ))}
-        </div>
       </section>
     </>
   )

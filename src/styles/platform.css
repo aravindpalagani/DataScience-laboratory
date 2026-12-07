@@ -278,66 +278,6 @@
 }
 
 /* ==================================================================
-   Footer
-   ================================================================== */
-
-.site-footer__top {
-  display: grid;
-  grid-template-columns: minmax(15rem, 1.5fr) repeat(3, minmax(9rem, 1fr));
-  gap: var(--sp-8);
-  padding-block: var(--sp-10);
-}
-
-.site-footer__brand-block {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--sp-4);
-}
-
-.site-footer__col {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--sp-2);
-}
-
-.site-footer__heading {
-  margin-bottom: var(--sp-1);
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  letter-spacing: var(--tracking-eyebrow);
-  text-transform: uppercase;
-  color: var(--ink-400);
-}
-
-.site-footer__text {
-  color: var(--ink-500);
-  font-size: var(--fs-sm);
-  line-height: var(--lh-snug);
-}
-
-.site-footer__base {
-  align-items: center;
-  gap: var(--sp-4);
-}
-
-@media (max-width: 900px) {
-  .site-footer__top {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--sp-6);
-  }
-  .site-footer__brand-block {
-    grid-column: 1 / -1;
-  }
-}
-
-@media (max-width: 560px) {
-  .site-footer__top {
-    grid-template-columns: 1fr;
-  }
-}
-
-/* ==================================================================
    Shared portal primitives
    ================================================================== */
 
@@ -611,56 +551,6 @@
   align-items: center;
 }
 
-.platform-intro {
-  display: grid;
-  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.4fr);
-  gap: var(--sp-8);
-  padding: var(--sp-8);
-  margin-top: var(--sp-8);
-  border: 1px solid var(--line);
-  border-radius: var(--r-xl);
-  background:
-    radial-gradient(circle at 12% 20%, var(--mbu-red-050), transparent 42%),
-    var(--surface);
-}
-
-.platform-intro__title {
-  margin-top: var(--sp-2);
-  font-family: var(--font-display);
-  font-size: var(--fs-2xl);
-  line-height: var(--lh-tight);
-  max-width: 18ch;
-}
-
-.platform-intro__points {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--sp-4);
-}
-
-.platform-intro__icon {
-  display: grid;
-  place-items: center;
-  width: 2.5rem;
-  height: 2.5rem;
-  margin-bottom: var(--sp-2);
-  border-radius: var(--r-sm);
-  color: var(--mbu-red-600);
-  background: var(--mbu-red-050);
-  border: 1px solid var(--mbu-red-100);
-}
-
-.platform-intro__points h3 {
-  margin-bottom: 0.35rem;
-  font-size: var(--fs-md);
-}
-
-.platform-intro__points p {
-  color: var(--ink-500);
-  font-size: var(--fs-sm);
-  line-height: var(--lh-normal);
-}
-
 .home-section {
   margin-top: var(--sp-12);
 }
@@ -874,64 +764,7 @@
   font-weight: 600;
 }
 
-.quick-nav {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--sp-3);
-}
-
-.quick-nav__card {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  padding: var(--sp-4);
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  background: var(--surface);
-  color: inherit;
-  text-decoration: none;
-}
-
-.quick-nav__card:hover {
-  border-color: var(--line-strong);
-  background: var(--surface-2);
-}
-
-.quick-nav__icon {
-  display: grid;
-  place-items: center;
-  width: 2.5rem;
-  height: 2.5rem;
-  flex: none;
-  border-radius: var(--r-sm);
-  color: var(--mbu-red-600);
-  background: var(--mbu-red-050);
-}
-
-.quick-nav__title {
-  display: block;
-  font-weight: 700;
-}
-
-.quick-nav__text {
-  display: block;
-  margin-top: 0.15rem;
-  color: var(--ink-500);
-  font-size: var(--fs-sm);
-}
-
-.quick-nav__go {
-  margin-left: auto;
-  color: var(--ink-300);
-}
-
 @media (max-width: 960px) {
-  .platform-intro {
-    grid-template-columns: 1fr;
-  }
-  .platform-intro__points {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
   .platform-grid--three,
   .home-skill-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -941,17 +774,11 @@
 @media (max-width: 700px) {
   .home-subject-grid,
   .platform-grid--three,
-  .home-skill-grid,
-  .quick-nav,
-  .platform-intro__points {
+  .home-skill-grid {
     grid-template-columns: 1fr;
   }
   .home-section {
     margin-top: var(--sp-8);
-  }
-  .platform-intro {
-    padding: var(--sp-5);
-    margin-top: var(--sp-5);
   }
   .home-event,
   .home-career {
@@ -2520,35 +2347,6 @@
    Developer Mode
    ================================================================== */
 
-.admin-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--sp-5);
-  margin-bottom: var(--sp-5);
-}
-
-.admin-head__title {
-  margin-top: var(--sp-2);
-  font-family: var(--font-display);
-  font-size: var(--fs-3xl);
-  line-height: var(--lh-tight);
-}
-
-.admin-head__lead {
-  margin-top: var(--sp-2);
-  max-width: 72ch;
-  color: var(--ink-500);
-}
-
-.admin-head__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-2);
-}
-
 .admin-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -3082,9 +2880,6 @@
 }
 
 @media (max-width: 640px) {
-  .admin-head__title {
-    font-size: var(--fs-2xl);
-  }
   .admin-row__actions {
     margin-left: 0;
     width: 100%;

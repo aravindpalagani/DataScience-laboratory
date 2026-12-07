@@ -718,6 +718,24 @@
   gap: var(--sp-2);
 }
 
+.dev-logo-preview {
+  display: grid;
+  place-items: center;
+  width: 200px;
+  max-width: 100%;
+  padding: var(--sp-4);
+  background: linear-gradient(180deg, var(--surface), var(--surface-2));
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-sm);
+}
+
+.dev-logo-preview img {
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+}
+
 /*
  * The shipped artwork is a wide wordmark, so the small header and card marks
  * crop into the emblem with a transform. A replacement logo is a different

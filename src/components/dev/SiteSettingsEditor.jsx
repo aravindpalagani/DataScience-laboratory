@@ -177,8 +177,8 @@ export default function SiteSettingsEditor({ onSaved }) {
         </span>
 
         <div className="dev-preview-row">
-          <span className="dev-label">As it appears in the header</span>
-          <span className="uni-card__logo" style={{ maxWidth: '200px', width: '200px' }}>
+          <span className="dev-label">Logo preview</span>
+          <span className="dev-logo-preview">
             <img src={draft.logo?.src} alt="" style={{ aspectRatio: `${draft.logo?.width} / ${draft.logo?.height}` }} />
           </span>
         </div>
