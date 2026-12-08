@@ -8,41 +8,26 @@ import { SUBJECT_SECTIONS } from '../store/platformStore.js'
 /**
  * One subject's dashboard.
  *
- * The same six sections every subject exposes. Data Science links into the
- * original laboratory; every other subject reads its own content block, so a
- * cloud experiment is never borrowed from the data science catalogue.
+ * Every subject exposes the same six sections and counts its own records. No
+ * section is borrowed from another subject: experiments and modules are filtered
+ * by the subject id on each record, projects by their own subject, and tools,
+ * resources and lab from the subject's content block.
  */
 export default function SubjectDashboardPage() {
   const { subjectId } = useParams()
-  const {
-    subjects,
-    canEdit,
-    experiments,
-    modules,
-    publishedProjects,
-    getSubjectById,
-  } = useContent()
+  const { getSubjectById, getSubjectCounts, canEdit } = useContent()
 
   const subject = getSubjectById(subjectId)
   if (!subject) return <Navigate to="/subjects" replace />
   if (!subject.published) return <Navigate to="/subjects" replace />
 
-  const isDataScience = subject.id === 'data-science'
-  const projectCount = publishedProjects.filter((project) => project.subjectId === subject.id).length
-
-  const countFor = (sectionId) => {
-    if (isDataScience) {
-      if (sectionId === 'experiments') return experiments.length
-      if (sectionId === 'modules') return modules.length
-      if (sectionId === 'projects') return projectCount
-      return null
-    }
-    return subject.content?.[sectionId]?.length ?? 0
-  }
+  const counts = getSubjectCounts(subject.id)
+  const countFor = (sectionId) => counts[sectionId] ?? 0
 
   const firstSectionWithContent = SUBJECT_SECTIONS.find(
     (section) => (countFor(section.id) ?? 0) > 0,
   )
+  const hasAnyContent = Object.values(counts).some((count) => count > 0)
 
   return (
     <>
@@ -103,15 +88,15 @@ export default function SubjectDashboardPage() {
           <dl className="subject-hero__facts">
             <div>
               <dt>Experiments</dt>
-              <dd>{isDataScience ? experiments.length : subject.content?.experiments?.length ?? 0}</dd>
+              <dd>{counts.experiments}</dd>
             </div>
             <div>
               <dt>Modules</dt>
-              <dd>{isDataScience ? modules.length : subject.content?.modules?.length ?? 0}</dd>
+              <dd>{counts.modules}</dd>
             </div>
             <div>
               <dt>Projects</dt>
-              <dd>{projectCount}</dd>
+              <dd>{counts.projects}</dd>
             </div>
           </dl>
         </aside>
@@ -158,7 +143,7 @@ export default function SubjectDashboardPage() {
         </div>
       </section>
 
-      {!isDataScience && Object.values(subject.content || {}).every((rows) => !rows?.length) && (
+      {!hasAnyContent && (
         <EmptyState
           icon="layers"
           title={`${subject.name} has not published any material yet`}

@@ -161,10 +161,19 @@ function buildCrumbs(
    */
   if (segments[0] === 'modules') {
     const module = getModuleById(segments[1])
-    const crumbs = [
-      { label: 'Home', to: '/' },
-      { label: 'Modules', to: '/modules' },
-    ]
+    const subject = module ? getSubjectById(module.subjectId) : null
+    const modulesHome = subject ? `/subjects/${subject.id}/modules` : '/modules'
+    const crumbs = subject
+      ? [
+          { label: 'Home', to: '/' },
+          { label: 'Subjects', to: '/subjects' },
+          { label: subject.name, to: `/subjects/${subject.id}` },
+          { label: 'Modules', to: modulesHome },
+        ]
+      : [
+          { label: 'Home', to: '/' },
+          { label: 'Modules', to: '/modules' },
+        ]
 
     if (!module) {
       return { crumbs, fallbackTo: '/modules' }
@@ -180,7 +189,7 @@ function buildCrumbs(
       return { crumbs, fallbackTo: `/modules/${module.id}` }
     }
 
-    return { crumbs, fallbackTo: '/modules' }
+    return { crumbs, fallbackTo: modulesHome }
   }
 
   /*
@@ -254,9 +263,23 @@ function buildCrumbs(
     }
   }
 
+  /*
+   * A detail page belongs to its subject. The subject comes from the experiment
+   * record itself, so a Cloud Computing experiment never offers a Data Science
+   * trail. The route stays `/experiments/:id`; only its links are scoped.
+   */
+  const subject = experiment.subjectId ? getSubjectById(experiment.subjectId) : null
+  const experimentsHome = subject ? `/subjects/${subject.id}/experiments` : '/#experiments'
+
   const crumbs = [
     { label: 'Home', to: '/' },
-    { label: 'Experiments', to: '/#experiments', optional: true },
+    ...(subject
+      ? [
+          { label: 'Subjects', to: '/subjects' },
+          { label: subject.name, to: `/subjects/${subject.id}` },
+        ]
+      : []),
+    { label: 'Experiments', to: experimentsHome, optional: true },
     { label: experiment.displayNumber, to: `/experiments/${experiment.id}/preview`, optional: true },
   ]
 

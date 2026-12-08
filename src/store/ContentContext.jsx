@@ -9,6 +9,7 @@ import {
   createSeedState,
   measureState,
   moveExperiment,
+  normaliseModuleList,
   normaliseSite,
   removeExperiment,
   removeModule,
@@ -309,7 +310,7 @@ export function ContentProvider({ children }) {
    * specifically "manage the catalogue".
    */
   const requestExperimentsManager = useCallback(
-    () => requestEdit({ kind: 'experiments' }),
+    (subjectId) => requestEdit({ kind: 'experiments', subjectId }),
     [requestEdit],
   )
 
@@ -318,7 +319,10 @@ export function ContentProvider({ children }) {
    * "+ ADD" does for experiments: it opens a list of what exists, and creating
    * something new is a separate explicit step from inside that list.
    */
-  const requestModulesManager = useCallback(() => requestEdit({ kind: 'modules' }), [requestEdit])
+  const requestModulesManager = useCallback(
+    (subjectId) => requestEdit({ kind: 'modules', subjectId }),
+    [requestEdit],
+  )
 
   /* ---------------------------------------------- one-time migration */
   const runMigration = useCallback(async () => {
@@ -353,6 +357,54 @@ export function ContentProvider({ children }) {
   const getModuleById = useCallback((id) => modules.find((m) => m.id === id) ?? null, [modules])
   const getSubjectById = useCallback((id) => subjects.find((entry) => entry.id === id) ?? null, [subjects])
 
+  /*
+   * Subject-scoped views.
+   *
+   * Experiments and modules live in one shared collection each; the subject is
+   * a field on the record. These helpers are the only place the UI has to ask
+   * "what belongs to this subject?", so no page has to filter the collections
+   * itself or know which subject owns a hardcoded route.
+   */
+  const experimentsForSubject = useCallback(
+    (subjectId) => selectExperiments(state, subjectId),
+    [state],
+  )
+  const modulesForSubject = useCallback(
+    (subjectId) => selectModules(state, subjectId),
+    [state],
+  )
+
+  /**
+   * Counts for one subject's six sections.
+   *
+   * `includeDrafts` is used by Developer Mode so a developer sees what exists,
+   * while the public pages count only what a student can actually see.
+   */
+  const getSubjectCounts = useCallback(
+    (subjectId, { includeDrafts = false } = {}) => {
+      const subject = selectSubjects(state).find((entry) => entry.id === subjectId)
+      const countEntries = (sectionId) => {
+        const rows = subject?.content?.[sectionId] || []
+        return includeDrafts
+          ? rows.length
+          : rows.filter((entry) => entry.published !== false).length
+      }
+
+      return {
+        experiments: selectExperiments(state, subjectId).length,
+        modules: selectModules(state, subjectId).length,
+        projects: selectShowcaseProjects(state).filter(
+          (project) =>
+            project.subjectId === subjectId && (includeDrafts || project.published),
+        ).length,
+        tools: countEntries('tools'),
+        resources: countEntries('resources'),
+        lab: countEntries('lab'),
+      }
+    },
+    [state],
+  )
+
 
   /* ----------------------------- actions ----------------------------- */
 
@@ -379,7 +431,8 @@ export function ContentProvider({ children }) {
        * holds is the record that Save later inserts; nothing else has to change
        * between opening the form and saving it.
        */
-      beginExperimentDraft: () => createEmptyExperiment(state.experiments.length),
+      beginExperimentDraft: (subjectId = 'data-science') =>
+        createEmptyExperiment(selectExperiments(state, subjectId).length, subjectId),
       saveExperiment: (experiment) =>
         commit((prev) => upsertExperiment(prev, experiment), {
           successMessage: 'Experiment saved.',
@@ -455,32 +508,48 @@ export function ContentProvider({ children }) {
        * way. None of them can reach `experiments`: removeModule only rewrites
        * site.modules.
        */
-      beginModuleDraft: () => createEmptyModule(modules.length),
+      beginModuleDraft: (subjectId = 'data-science') =>
+        createEmptyModule(selectModules(state, subjectId).length, subjectId),
       saveModule: (module) =>
         commit((prev) => upsertModule(prev, module), { successMessage: 'Module saved.' }),
       deleteModule: (id) =>
         commit((prev) => removeModule(prev, id), { successMessage: 'Module deleted.' }),
       /*
-       * Order is the position on screen, so moving a module renumbers the rest.
-       * That keeps two modules from claiming the same number after a move, and
-       * keeps the stored order matching what a reader sees.
+       * Order is the position on screen, so moving a module renumbers the rest
+       * of that subject. Modules in other subjects keep their own numbers: the
+       * shared collection is partitioned by `subjectId`, not renumbered globally.
        */
       moveModule: (id, offset) =>
         commit((prev) => {
-          const current = selectModules(prev)
-          const index = current.findIndex((m) => m.id === id)
+          const record = selectModules(prev).find((module) => module.id === id)
+          if (!record) return prev
+
+          const current = selectModules(prev, record.subjectId)
+          const index = current.findIndex((module) => module.id === id)
           const target = index + offset
           if (index === -1 || target < 0 || target >= current.length) return prev
+
           const reordered = [...current]
           const [moved] = reordered.splice(index, 1)
           reordered.splice(target, 0, moved)
-          return renumberModules({
-            ...prev,
-            site: normaliseSite({
-              ...prev.site,
-              modules: reordered.map((module, position) => ({ ...module, order: position + 1 })),
-            }),
-          })
+
+          const orderById = new Map(
+            reordered.map((module, position) => [module.id, position + 1]),
+          )
+          return renumberModules(
+            {
+              ...prev,
+              site: normaliseSite({
+                ...prev.site,
+                modules: normaliseModuleList(prev.site?.modules).map((module) =>
+                  orderById.has(module.id)
+                    ? { ...module, order: orderById.get(module.id) }
+                    : module,
+                ),
+              }),
+            },
+            record.subjectId,
+          )
         }),
 
       /* ------------------------- platform records ------------------------- */
@@ -491,8 +560,38 @@ export function ContentProvider({ children }) {
        */
       saveSubject: (subject) =>
         commit((prev) => upsertSubject(prev, subject), { successMessage: 'Subject saved.' }),
+      /*
+       * Removing a subject also removes the records that belong to it:
+       * experiments, modules, projects and learning paths. They are that
+       * subject's content; leaving them behind would leave records no screen
+       * can reach. Other subjects are untouched.
+       */
       deleteSubject: (id) =>
-        commit((prev) => removeSubject(prev, id), { successMessage: 'Subject deleted.' }),
+        commit(
+          (prev) => {
+            const subject = selectSubjects(prev).find((entry) => entry.id === id)
+            if (!subject || subject.core) return prev
+
+            const next = removeSubject(prev, id)
+            return {
+              ...next,
+              experiments: next.experiments.filter(
+                (experiment) => (experiment.subjectId || 'data-science') !== id,
+              ),
+              showcaseProjects: selectShowcaseProjects(next).filter(
+                (project) => project.subjectId !== id,
+              ),
+              learningPaths: selectLearningPaths(next).filter((path) => path.subjectId !== id),
+              site: normaliseSite({
+                ...next.site,
+                modules: normaliseModuleList(next.site?.modules).filter(
+                  (module) => (module.subjectId || 'data-science') !== id,
+                ),
+              }),
+            }
+          },
+          { successMessage: 'Subject deleted.' },
+        ),
 
       saveHackathon: (hackathon) =>
         commit((prev) => upsertHackathon(prev, hackathon), { successMessage: 'Hackathon saved.' }),
@@ -504,7 +603,7 @@ export function ContentProvider({ children }) {
         commit((prev) => upsertShowcaseProject(prev, project), { successMessage: 'Project saved.' }),
       deleteProject: (id) =>
         commit((prev) => removeShowcaseProject(prev, id), { successMessage: 'Project deleted.' }),
-      beginProjectDraft: () => createEmptyShowcaseProject(),
+      beginProjectDraft: (subjectId = 'data-science') => createEmptyShowcaseProject(subjectId),
 
       saveLearningPath: (path) =>
         commit((prev) => upsertLearningPath(prev, path), { successMessage: 'Learning path saved.' }),
@@ -528,7 +627,7 @@ export function ContentProvider({ children }) {
           successMessage: 'Section entry deleted.',
         }),
     }),
-    [commit, state.experiments.length, modules.length],
+    [commit, state],
   )
 
   const value = useMemo(
@@ -546,6 +645,9 @@ export function ContentProvider({ children }) {
       getExperimentById,
       getModuleById,
       getSubjectById,
+      experimentsForSubject,
+      modulesForSubject,
+      getSubjectCounts,
       searchExperiments: (query) => searchExperiments(experiments, query),
       storage,
 
@@ -607,6 +709,9 @@ export function ContentProvider({ children }) {
       getExperimentById,
       getModuleById,
       getSubjectById,
+      experimentsForSubject,
+      modulesForSubject,
+      getSubjectCounts,
       storage,
       subjects,
       publishedSubjects,

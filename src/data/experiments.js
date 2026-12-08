@@ -3238,6 +3238,12 @@ export function normaliseExperiment(experiment, index = 0) {
 
   return {
     ...experiment,
+    /*
+     * Every experiment belongs to one subject. A record written before the
+     * platform had subjects has no `subjectId`; it is the original Data Science
+     * catalogue, so it is attributed there rather than disappearing.
+     */
+    subjectId: experiment.subjectId || 'data-science',
     experimentNumber,
     displayNumber: formatExperimentNumber(experimentNumber),
     sectionCount: sections.length,

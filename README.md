@@ -69,11 +69,15 @@ top-level collections:
 }
 ```
 
-Each subject owns a `content` object keyed by its six sections. Data Science does
-not duplicate its catalogue into that object: its experiments and modules are the
-original records, and its tools, resources and lab are the original pages. Cloud
-Computing has an independent content block and professional empty states; no
-Data Science material is copied into it.
+Each subject owns a `content` object keyed by its six sections. Experiments,
+modules and projects are shared top-level collections; every record carries a
+`subjectId`, so one subject's records never appear in another. Tools, resources
+and lab are entries inside the subject's own content block. Data Science's
+original tools, resources and lab copy is seeded as editable entries, so every
+subject - including Data Science - is managed through the same six-section
+workflow. Creating a subject in Developer Mode gives it all six sections
+immediately; Cloud Computing starts with professional empty states and no Data
+Science material is copied into it.
 
 Only real records are seeded: the existing **SkyCast** project and three learning
 paths derived from the Data Science curriculum. There are deliberately no seeded
@@ -197,6 +201,7 @@ The full annotated list is in `.env.example` and `.env.local.example`.
 | `SUPABASE_SERVICE_ROLE_KEY` | for writes | server | Service-role key; never expose to the browser |
 | `ALLOWED_ORIGIN` | recommended | server | Exact origin allowed to POST content/uploads |
 | `CONTENT_WRITE_TOKEN` | optional | server | Extra shared secret for a proxy/firewall |
+| `MODULE_FILE_MAX_MB` | optional | server | Per-file ceiling for module learning materials, in MB (default 100) |
 
 `DEV_PIN` and `DEV_ACCESS_SECRET` have been removed. Only `VITE_*` values reach
 the browser. The service-role key is read by the serverless handlers at request
@@ -207,19 +212,24 @@ time and never returned in a response.
 ```bash
 npm run build                 # production bundle
 npm run dev -- --port 5199
-node scripts/smoke.mjs        # 41 route, navigation, access and CRUD checks
+node scripts/smoke.mjs        # 42 route, navigation, access and CRUD checks
 node scripts/verify-responsive.mjs  # 36 checks: 9 routes x 4 widths
 node scripts/verify-registration-privacy.mjs  # 9 server/privacy checks
 node scripts/verify-schema.mjs # 11 migration/RLS checks in in-memory PGlite
-node work/verify-asset-upload.mjs   # 226 upload-handler checks
+node work/verify-asset-upload.mjs   # 246 upload-handler checks
 node work/verify-write-endpoint.mjs # 55 content-write handler checks
+node work/verify-module-materials.mjs # 50 module upload/edit/download checks
+node work/verify-subject-platform.mjs # 35 subject creation, isolation and CRUD checks
 ```
 
 The suites record console errors and uncaught exceptions. At the time of writing
-they pass **41/41**, **36/36**, **9/9**, **11/11**, **226/226** and **55/55** with
-**0 console errors and 0 page errors** against a local checkout with no Supabase
-credentials. The last two run the real upload and content-write handlers with an
-injected `fetch`; they do not touch live Storage or a live database.
+they pass **42/42**, **36/36**, **9/9**, **11/11**, **246/246**, **55/55**,
+**50/50** and **35/35** with **0 console errors and 0 page errors** against a local
+checkout with no Supabase credentials. The handler suites run the real upload and
+content-write code with an injected `fetch`, and the module-materials suite
+intercepts the network; none of them touch live Storage or a live database. The
+subject-platform suite creates a temporary third subject in its own browser
+profile, verifies every section, then deletes it.
 
 The detailed results and the honest list of what still depends on live
 infrastructure are in [`docs/testing-report.md`](docs/testing-report.md) and

@@ -16,7 +16,7 @@ import { useMemo, useState } from 'react'
  * visible in Developer Mode and hidden from visitors.
  */
 export default function SubjectsPage() {
-  const { publishedSubjects, experiments, modules, publishedProjects } = useContent()
+  const { publishedSubjects, getSubjectCounts } = useContent()
   const [query, setQuery] = useState('')
 
   const visible = publishedSubjects
@@ -35,18 +35,7 @@ export default function SubjectsPage() {
     [visible, query],
   )
 
-  const countFor = (subject) => {
-    if (subject.id === 'data-science') {
-      return {
-        experiments: experiments.length,
-        modules: modules.length,
-        projects: publishedProjects.filter((project) => project.subjectId === 'data-science').length,
-      }
-    }
-    return Object.fromEntries(
-      SUBJECT_SECTIONS.map((section) => [section.id, subject.content?.[section.id]?.length ?? 0]),
-    )
-  }
+  const countFor = (subject) => getSubjectCounts(subject.id)
 
   return (
     <>

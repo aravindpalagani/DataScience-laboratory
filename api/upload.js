@@ -4,6 +4,7 @@
  *   POST   /api/upload?          { folder, name, size, contentType }  -> permission to write one file
  *   PUT    /api/upload/blob?path=...   the bytes                       -> forwarded to Storage
  *   DELETE /api/upload?path=...          the path                      -> object removed
+ *   GET    /api/upload?config=moduleFile  the live size/type limits     -> public, read-only
  *
  * A Vercel serverless function. It owns the service-role key; the browser owns
  * neither that nor a publishable key that can write.

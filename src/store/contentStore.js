@@ -235,6 +235,12 @@ export function normaliseModule(value) {
 
   return {
     id: id || `module-${Math.random().toString(36).slice(2, 9)}`,
+    /*
+     * Every module belongs to exactly one subject. Records written before
+     * subjects existed have no `subjectId`, and they are the original Data
+     * Science material, so they are attributed there rather than being lost.
+     */
+    subjectId: String(value.subjectId || '').trim() || 'data-science',
     name,
     description: value.description ?? '',
     /*
@@ -259,17 +265,27 @@ export function normaliseModuleList(value) {
  * Sorting is by `order` and then by name, so a module whose number was never set
  * does not jump around between renders, and two modules given the same number keep
  * a stable, readable order rather than an arbitrary one.
+ *
+ * A `subjectId` narrows the list to one subject. That is how every subject gets
+ * its own module library from the same collection: there is no per-subject array
+ * to keep in sync and no second module API.
  */
-export function selectModules(state) {
-  return [...normaliseModuleList(state?.site?.modules)].sort(
-    (a, b) => a.order - b.order || a.name.localeCompare(b.name),
-  )
+export function selectModules(state, subjectId = null) {
+  return normaliseModuleList(state?.site?.modules)
+    .filter((module) => !subjectId || module.subjectId === subjectId)
+    .sort(
+      (a, b) =>
+        a.subjectId.localeCompare(b.subjectId) ||
+        a.order - b.order ||
+        a.name.localeCompare(b.name),
+    )
 }
 
 /** A blank module, built but not written anywhere until it is saved. */
-export function createEmptyModule(existingCount) {
+export function createEmptyModule(existingCount, subjectId = 'data-science') {
   return {
     id: `module-${Date.now().toString(36)}`,
+    subjectId,
     name: '',
     description: '',
     order: existingCount + 1,
@@ -299,6 +315,7 @@ export function normaliseStoredDocument(parsed) {
     activeStudentId: parsed.activeStudentId || parsed.students[0]?.id || null,
     experiments: parsed.experiments.map((experiment) => ({
       ...experiment,
+      subjectId: experiment.subjectId || 'data-science',
       sections: Array.isArray(experiment.sections)
         ? experiment.sections.map(normaliseSection)
         : [],
@@ -450,9 +467,10 @@ export function normaliseStudent(student) {
  * already ships, so a newly added experiment looks complete on the site at once
  * instead of showing broken media.
  */
-export function createEmptyExperiment(existingCount) {
+export function createEmptyExperiment(existingCount, subjectId = 'data-science') {
   return {
     id: `exp-${Date.now().toString(36)}`,
+    subjectId,
     experimentNumber: existingCount + 1,
     experimentName: 'New Experiment',
     shortName: 'New Experiment',
@@ -650,11 +668,26 @@ export function createEmptyVideo() {
  * EXPERIMENT 02 leaves 01 and 02 rather than 01 and 03, so the number is taken
  * from the array index every render instead of being trusted from storage.
  * The stable `id` is unaffected, so existing links keep working.
+ *
+ * Numbering is per subject, not per document. A second subject's first
+ * experiment is EXPERIMENT 01 in its own catalogue, and adding or removing one
+ * there cannot renumber Data Science. Passing `subjectId` narrows the list;
+ * omitting it returns every experiment with each subject's own numbering.
  */
-export function selectExperiments(state) {
-  return state.experiments.map((experiment, index) =>
-    normaliseExperiment({ ...experiment, experimentNumber: index + 1 }, index),
-  )
+export function selectExperiments(state, subjectId = null) {
+  const counters = new Map()
+  const selected = []
+
+  for (const experiment of Array.isArray(state?.experiments) ? state.experiments : []) {
+    const scope = experiment?.subjectId || 'data-science'
+    const index = counters.get(scope) ?? 0
+    counters.set(scope, index + 1)
+
+    if (subjectId && scope !== subjectId) continue
+    selected.push(normaliseExperiment({ ...experiment, subjectId: scope }, index))
+  }
+
+  return selected
 }
 
 export function selectExperimentById(state, id) {
@@ -705,6 +738,11 @@ export function upsertExperiment(state, experiment) {
   const exists = state.experiments.some((e) => e.id === experiment.id)
   const record = {
     ...experiment,
+    /*
+     * The subject is part of the record, not of the URL. A record written
+     * before subjects existed is the original Data Science catalogue.
+     */
+    subjectId: experiment.subjectId || 'data-science',
     sections: Array.isArray(experiment.sections)
       ? experiment.sections.map(normaliseSection)
       : [],
@@ -732,15 +770,26 @@ export function removeExperiment(state, id) {
   return { ...state, experiments: state.experiments.filter((e) => e.id !== id) }
 }
 
-/** Shifts an experiment one slot earlier (-1) or later (+1). */
+/** Shifts an experiment one slot earlier (-1) or later (+1) within its subject. */
 export function moveExperiment(state, id, offset) {
-  const index = state.experiments.findIndex((e) => e.id === id)
-  const target = index + offset
-  if (index === -1 || target < 0 || target >= state.experiments.length) return state
+  const rows = Array.isArray(state?.experiments) ? state.experiments : []
+  const record = rows.find((experiment) => experiment.id === id)
+  if (!record) return state
 
-  const experiments = [...state.experiments]
-  const [moved] = experiments.splice(index, 1)
-  experiments.splice(target, 0, moved)
+  const scope = record.subjectId || 'data-science'
+  const positions = rows.reduce((indexes, experiment, index) => {
+    if ((experiment.subjectId || 'data-science') === scope) indexes.push(index)
+    return indexes
+  }, [])
+
+  const position = positions.findIndex((index) => rows[index].id === id)
+  const target = position + offset
+  if (position === -1 || target < 0 || target >= positions.length) return state
+
+  const experiments = [...rows]
+  const from = positions[position]
+  const to = positions[target]
+  ;[experiments[from], experiments[to]] = [experiments[to], experiments[from]]
   return { ...state, experiments }
 }
 
@@ -778,14 +827,24 @@ export function removeModule(state, id) {
 }
 
 /**
- * Renumbers modules 1..n in their current order, so "order" is always the position
- * the reader sees. A module moved up by one slot therefore cannot end up with two
- * modules claiming the same number.
+ * Renumbers one subject's modules 1..n in their current order, so "order" is
+ * always the position the reader sees. A module moved up by one slot therefore
+ * cannot end up with two modules claiming the same number.
+ *
+ * Other subjects are left exactly as they were: module numbers are per subject.
  */
-export function renumberModules(state) {
-  const ordered = selectModules(state)
-  const modules = ordered.map((module, index) => ({ ...module, order: index + 1 }))
-  return { ...state, site: normaliseSite({ ...state.site, modules }) }
+export function renumberModules(state, subjectId = null) {
+  const modules = normaliseModuleList(state?.site?.modules)
+  const ordered = modules
+    .filter((module) => !subjectId || module.subjectId === subjectId)
+    .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name))
+
+  const orderById = new Map(ordered.map((module, index) => [module.id, index + 1]))
+  const next = modules.map((module) =>
+    orderById.has(module.id) ? { ...module, order: orderById.get(module.id) } : module,
+  )
+
+  return { ...state, site: normaliseSite({ ...state.site, modules: next }) }
 }
 
 /* ------------------------------------------------------------------ *

@@ -26,7 +26,7 @@
  * object's URL.
  */
 
-import { describeSupabaseError, isSupabaseConfigured } from './supabase.js'
+import { describeSupabaseError } from './supabase.js'
 import { prepareImageFile } from './imageResize.js'
 
 /** The server endpoint. Same origin, so no CORS and no credential to attach. */
@@ -49,7 +49,9 @@ const VIDEO_MAX_BYTES = 500 * 1024 * 1024
 /**
  * Module material sits between the two: a slide deck is a document, but a module
  * may also carry a large handout or recording. Mirrors MAX_BYTES.moduleFile on
- * the server, which is what actually enforces it.
+ * the server, which is what actually enforces it. The form reads the live value
+ * from GET /api/upload?config=moduleFile, so MODULE_FILE_MAX_MB changes here
+ * without the browser refusing a file the server would accept.
  */
 const MODULE_MAX_BYTES = 100 * 1024 * 1024
 
@@ -137,10 +139,14 @@ export function isRemoteAsset(url) {
  * @returns {Promise<{ok: boolean, url?: string, key?: string, message?: string}>}
  */
 async function sendFile(blob, { folder, name, contentType, maxBytes }) {
-  if (!isSupabaseConfigured) {
-    return { ok: false, message: 'Supabase is not configured, so uploads are unavailable.' }
-  }
-
+  /*
+   * There is deliberately no "is the browser's Supabase client configured" check
+   * here. The write does not use that client any more: the server owns the
+   * credential, and the server's 503 is the authoritative answer when it is
+   * missing. Gating on the READ credentials would make an upload impossible on a
+   * deployment whose server is configured but whose public read key is not - and
+   * would make the endpoint's own diagnostics unreachable.
+   */
   const limit =
     maxBytes ??
     (folder === FOLDER.partVideo
@@ -149,13 +155,18 @@ async function sendFile(blob, { folder, name, contentType, maxBytes }) {
         ? MODULE_MAX_BYTES
         : FILE_MAX_BYTES)
   if (blob.size > limit) {
-    return {
-      ok: false,
-      message:
-        `That file is ${formatMegabytes(blob.size)}, which is over the ` +
-        `${formatMegabytes(limit)} limit. Use a shorter or lower-resolution clip, ` +
-        'or upload it to YouTube and paste the link instead.',
-    }
+    /*
+     * The advice is per kind of file, not one sentence for all of them. "Use a
+     * shorter clip" is useful for a video and nonsense for a slide deck.
+     */
+    const over = `That file is ${formatMegabytes(blob.size)}, which is over the ${formatMegabytes(limit)} limit`
+    const message =
+      folder === FOLDER.partVideo
+        ? `${over}. Use a shorter or lower-resolution clip, or upload it to YouTube and paste the link instead.`
+        : folder === FOLDER.moduleFile
+          ? `${over} for one module file.`
+          : `${over} for this kind of file.`
+    return { ok: false, message }
   }
 
   /* 1. Ask for permission to write this one file. */
@@ -268,8 +279,6 @@ export async function uploadImage(file, { folder = 'experiment' } = {}) {
  * content, so a leftover file is harmless.
  */
 export async function deleteAsset(url) {
-  if (!isSupabaseConfigured) return { ok: true }
-
   try {
     const key = storedKeyOf(url)
     if (!key) return { ok: true }
@@ -328,7 +337,7 @@ export async function uploadAsset(file, { folder = 'experimentFile', maxBytes } 
  */
 export async function removeAssetFile(path) {
   const key = storedKeyOf(path)
-  if (!isSupabaseConfigured || !key) {
+  if (!key) {
     return { ok: false, message: 'That file cannot be removed.' }
   }
 

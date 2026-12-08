@@ -5,7 +5,7 @@ import ContextBar from './components/ContextBar.jsx'
 import EditToolbar from './components/dev/EditToolbar.jsx'
 import ScrollToTop from './components/ScrollToTop.jsx'
 import SiteHeader from './components/SiteHeader.jsx'
-import { ContentProvider } from './store/ContentContext.jsx'
+import { ContentProvider, useContent } from './store/ContentContext.jsx'
 import { ToastProvider } from './store/toast.jsx'
 
 import HomePage from './pages/HomePage.jsx'
@@ -21,10 +21,8 @@ const SectionDetailPage = lazy(() => import('./pages/SectionDetailPage.jsx'))
 const ModulePage = lazy(() => import('./pages/ModulePage.jsx'))
 const ModuleFilePage = lazy(() => import('./pages/ModuleFilePage.jsx'))
 const ModulesPage = lazy(() => import('./pages/ModulesPage.jsx'))
-const ToolsPage = lazy(() => import('./pages/ToolsPage.jsx'))
+const LegacySubjectSectionPage = lazy(() => import('./pages/LegacySubjectSectionPage.jsx'))
 const ProjectsPage = lazy(() => import('./pages/ProjectsPage.jsx'))
-const ResourcesPage = lazy(() => import('./pages/ResourcesPage.jsx'))
-const LabPage = lazy(() => import('./pages/LabPage.jsx'))
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage.jsx'))
 const SubjectsPage = lazy(() => import('./pages/SubjectsPage.jsx'))
 const SubjectDashboardPage = lazy(() => import('./pages/SubjectDashboardPage.jsx'))
@@ -136,14 +134,20 @@ function Shell() {
                   Subject-level destinations. Each is a real route with its own
                   page, so it has a genuine URL and "you are here" state.
                 */}
-                <Route path="/tools" element={<ToolsPage />} />
-                <Route path="/resources" element={<ResourcesPage />} />
-                <Route path="/lab" element={<LabPage />} />
+                <Route
+                  path="/tools"
+                  element={<LegacySubjectSectionPage sectionId="tools" />}
+                />
+                <Route
+                  path="/resources"
+                  element={<LegacySubjectSectionPage sectionId="resources" />}
+                />
+                <Route path="/lab" element={<LegacySubjectSectionPage sectionId="lab" />} />
 
                 {/* Old entry points that have moved into a subject portal. */}
                 <Route
                   path="/experiments"
-                  element={<Navigate to="/subjects/data-science/experiments" replace />}
+                  element={<ExperimentsIndexRedirect />}
                 />
                 <Route
                   path="/experiments/:experimentId"
@@ -170,6 +174,18 @@ function Shell() {
 function ExperimentOverviewRedirect() {
   const { experimentId } = useParams()
   return <Navigate to={`/experiments/${experimentId}/overview`} replace />
+}
+
+/**
+ * The old experiment index.
+ *
+ * It forwards to the core subject's catalogue. Which subject is core comes from
+ * the data, so this legacy address keeps working if the institution changes it.
+ */
+function ExperimentsIndexRedirect() {
+  const { publishedSubjects } = useContent()
+  const core = publishedSubjects.find((subject) => subject.core) || publishedSubjects[0]
+  return <Navigate to={core ? `/subjects/${core.id}/experiments` : '/subjects'} replace />
 }
 
 /** Shown while a lazily-loaded view is in flight. */

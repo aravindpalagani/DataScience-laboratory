@@ -43,9 +43,28 @@ export default function ExperimentEditor({
   onCreateNewHandled,
   editExperimentId = null,
   focusSectionId = null,
+  subjectId = null,
 }) {
-  const { experiments, beginExperimentDraft, saveExperiment, deleteExperiment, moveExperiment } =
-    useContent()
+  const {
+    experiments: allExperiments,
+    beginExperimentDraft,
+    saveExperiment,
+    deleteExperiment,
+    moveExperiment,
+  } = useContent()
+
+  /*
+   * A subject editor sees only that subject's catalogue. The records are still
+   * the same shared collection; this filter is what makes "add, edit, delete"
+   * inside one subject leave every other subject exactly as it was.
+   */
+  const experiments = useMemo(
+    () =>
+      subjectId
+        ? allExperiments.filter((experiment) => experiment.subjectId === subjectId)
+        : allExperiments,
+    [allExperiments, subjectId],
+  )
 
   const [openId, setOpenId] = useState(null)
   const [draft, setDraft] = useState(null)
@@ -133,7 +152,7 @@ export default function ExperimentEditor({
    * "+ ADD" through a management list instead of straight to a new record.
    */
   const startNew = () => {
-    const blank = beginExperimentDraft()
+    const blank = beginExperimentDraft(subjectId || 'data-science')
     const record = normaliseExperiment(blank, experiments.length)
     setOpenId(record.id)
     setDraft(clone(record))
@@ -269,6 +288,7 @@ export default function ExperimentEditor({
 
     saveExperiment({
       ...record,
+      subjectId: record.subjectId || subjectId || 'data-science',
       experimentNumber: index === -1 ? experiments.length + 1 : index + 1,
     })
     /*

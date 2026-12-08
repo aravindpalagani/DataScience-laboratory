@@ -325,7 +325,7 @@ export default function PlatformRecordForm({
         />
         <SelectField
           label="Subject"
-          value={field('subjectId') || subjects[0]?.id || 'data-science'}
+          value={field('subjectId') || subjects.find((subject) => subject.core)?.id || subjects[0]?.id || ''}
           onChange={(next) => update('subjectId', next)}
           options={subjectOptions(subjects)}
         />
@@ -433,7 +433,7 @@ export default function PlatformRecordForm({
         />
         <SelectField
           label="Subject"
-          value={field('subjectId') || subjects[0]?.id || 'data-science'}
+          value={field('subjectId') || subjects.find((subject) => subject.core)?.id || subjects[0]?.id || ''}
           onChange={(next) => update('subjectId', next)}
           options={subjectOptions(subjects)}
         />
@@ -642,6 +642,12 @@ export default function PlatformRecordForm({
         placeholder="https:// or /subjects/..."
         full
       />
+      <SelectField
+        label="Icon"
+        value={field('icon') || ''}
+        onChange={(next) => update('icon', next)}
+        options={[{ value: '', label: 'Use the section icon' }, ...ICON_OPTIONS]}
+      />
       <TextField
         label="Level"
         value={field('level')}
@@ -666,6 +672,35 @@ export default function PlatformRecordForm({
         onChange={(next) => update('meta', next)}
         placeholder="Author, platform or provider"
       />
+      <ObjectListEditor
+        label="Links and list items"
+        items={field('items')}
+        titleKey="label"
+        onChange={(next) => update('items', next)}
+        blank={{ label: '', url: '' }}
+        fields={[
+          { key: 'label', label: 'Label', full: true },
+          {
+            key: 'url',
+            label: 'Link (optional)',
+            full: true,
+          },
+        ]}
+        hint="Use this for a resource group or a bullet list. Leave the link empty for plain text."
+      />
+      <label className="dev-check dev-field--full">
+        <input
+          type="checkbox"
+          checked={value?.published !== false}
+          onChange={(event) => update('published', event.target.checked)}
+        />
+        <span>
+          <strong>Published</strong>
+          <span className="dev-check__hint">
+            Draft entries are visible only in Developer Mode.
+          </span>
+        </span>
+      </label>
     </div>
   )
 }

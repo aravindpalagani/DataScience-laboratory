@@ -748,3 +748,117 @@
   transform: none;
   padding: 12%;
 }
+
+/* ==================================================================
+   Learning materials: the drop target and its upload queue
+
+   The drop target is a button, so it has to look like a place to put files
+   while still behaving like a button on hover and focus. The queue below it
+   names each file and its own state; a batch never shows one anonymous
+   spinner for files that are failing separately.
+   ================================================================== */
+.module-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  width: 100%;
+  padding: var(--sp-6) var(--sp-4);
+  text-align: center;
+  color: var(--ink-600);
+  background: var(--surface-2);
+  border: 1.5px dashed var(--line-strong);
+  border-radius: var(--r-lg);
+  cursor: pointer;
+  transition:
+    border-color var(--dur-2) var(--ease-out),
+    background var(--dur-2) var(--ease-out),
+    box-shadow var(--dur-2) var(--ease-out);
+}
+
+.module-drop:hover {
+  border-color: var(--mbu-red);
+  background: var(--mbu-red-050);
+}
+
+.module-drop:focus-visible {
+  outline: none;
+  border-color: var(--mbu-red);
+  box-shadow: 0 0 0 4px rgba(209, 26, 34, 0.13);
+}
+
+/* The state while a drag is over it, so the target is unmistakable. */
+.module-drop.is-dragging {
+  border-color: var(--mbu-red);
+  border-style: solid;
+  background: var(--mbu-red-050);
+  box-shadow: 0 0 0 4px rgba(209, 26, 34, 0.13);
+}
+
+.module-drop__icon {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  margin-bottom: 0.125rem;
+  color: var(--mbu-red-600);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 50%;
+}
+
+.module-drop__title {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--ink-900);
+}
+
+.module-drop__note {
+  font-size: var(--fs-xs);
+  color: var(--ink-400);
+}
+
+.module-queue {
+  margin-bottom: 0;
+}
+
+.module-queue__row {
+  align-items: center;
+}
+
+.module-queue__row--error {
+  border-color: var(--mbu-red-100);
+  background: var(--mbu-red-050);
+}
+
+.module-queue__status {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex: 1 1 10rem;
+  min-width: 0;
+  font-size: var(--fs-xs);
+  color: var(--ink-500);
+}
+
+.module-queue__status .spinner {
+  width: 0.875rem;
+  height: 0.875rem;
+  border-width: 2px;
+}
+
+/* A long validation sentence wraps inside its row instead of widening it. */
+.module-queue__status .dev-hint--error {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 560px) {
+  .module-drop {
+    padding: var(--sp-5) var(--sp-3);
+  }
+
+  .module-queue__status {
+    flex-basis: 100%;
+    order: 3;
+  }
+}

@@ -27,6 +27,11 @@ export const MODULE_FILE_KIND = {
   TEXT: 'text',
   TABLE: 'table',
   SPREADSHEET: 'spreadsheet',
+  CODE: 'code',
+  NOTEBOOK: 'notebook',
+  DOCUMENT: 'document',
+  PRESENTATION: 'presentation',
+  ARCHIVE: 'archive',
   UNSUPPORTED: 'unsupported',
 }
 
@@ -55,7 +60,6 @@ const EXTENSION_KINDS = {
    * showing it verbatim would show the markup rather than the document. It falls
    * through to `unsupported` and downloads instead.
    */
-
   csv: MODULE_FILE_KIND.TABLE,
   tsv: MODULE_FILE_KIND.TABLE,
 
@@ -66,14 +70,29 @@ const EXTENSION_KINDS = {
    */
   xlsx: MODULE_FILE_KIND.SPREADSHEET,
   xlsm: MODULE_FILE_KIND.SPREADSHEET,
+  xls: MODULE_FILE_KIND.UNSUPPORTED,
 
-  /* Everything else, named explicitly so the refusal is a decision and not an oversight. */
-  doc: MODULE_FILE_KIND.UNSUPPORTED,
-  docx: MODULE_FILE_KIND.UNSUPPORTED,
-  ppt: MODULE_FILE_KIND.UNSUPPORTED,
-  pptx: MODULE_FILE_KIND.UNSUPPORTED,
+  /*
+   * Source files are shown as text. They are never executed or rendered as HTML:
+   * the viewer puts the decoded source in a <pre>, which is the honest way to
+   * inspect a .py, .js or .html teaching file in the browser.
+   */
+  py: MODULE_FILE_KIND.CODE,
+  java: MODULE_FILE_KIND.CODE,
+  c: MODULE_FILE_KIND.CODE,
+  cpp: MODULE_FILE_KIND.CODE,
+  js: MODULE_FILE_KIND.CODE,
+  html: MODULE_FILE_KIND.CODE,
+  css: MODULE_FILE_KIND.CODE,
+  ipynb: MODULE_FILE_KIND.NOTEBOOK,
+
+  /* Office documents and archives: listed and downloadable, never pretended. */
+  doc: MODULE_FILE_KIND.DOCUMENT,
+  docx: MODULE_FILE_KIND.DOCUMENT,
+  ppt: MODULE_FILE_KIND.PRESENTATION,
+  pptx: MODULE_FILE_KIND.PRESENTATION,
+  zip: MODULE_FILE_KIND.ARCHIVE,
   rtf: MODULE_FILE_KIND.UNSUPPORTED,
-  zip: MODULE_FILE_KIND.UNSUPPORTED,
 }
 
 /**
@@ -86,12 +105,112 @@ const KIND_LABELS = {
   [MODULE_FILE_KIND.PDF]: 'PDF document',
   [MODULE_FILE_KIND.IMAGE]: 'Image',
   [MODULE_FILE_KIND.TEXT]: 'Text file',
-  [MODULE_FILE_KIND.TABLE]: 'Table (CSV)',
+  [MODULE_FILE_KIND.TABLE]: 'Table',
   [MODULE_FILE_KIND.SPREADSHEET]: 'Excel workbook',
+  [MODULE_FILE_KIND.CODE]: 'Source code',
+  [MODULE_FILE_KIND.NOTEBOOK]: 'Jupyter notebook',
+  [MODULE_FILE_KIND.DOCUMENT]: 'Word document',
+  [MODULE_FILE_KIND.PRESENTATION]: 'PowerPoint presentation',
+  [MODULE_FILE_KIND.ARCHIVE]: 'ZIP archive',
   [MODULE_FILE_KIND.UNSUPPORTED]: 'Document',
 }
 
-/** The lower-cased extension of a filename, including the dot. */
+/** More specific labels than the broad kind, for the material students receive. */
+const EXTENSION_LABELS = {
+  pdf: 'PDF document',
+  doc: 'Word document',
+  docx: 'Word document',
+  xls: 'Excel workbook (legacy)',
+  xlsx: 'Excel workbook',
+  xlsm: 'Excel workbook (macro-enabled)',
+  ppt: 'PowerPoint presentation',
+  pptx: 'PowerPoint presentation',
+  csv: 'CSV table',
+  tsv: 'TSV table',
+  txt: 'Text file',
+  md: 'Markdown file',
+  rtf: 'Rich text document',
+  zip: 'ZIP archive',
+  py: 'Python source',
+  java: 'Java source',
+  c: 'C source',
+  cpp: 'C++ source',
+  js: 'JavaScript source',
+  html: 'HTML document',
+  css: 'Stylesheet',
+  ipynb: 'Jupyter notebook',
+  jpg: 'Image',
+  jpeg: 'Image',
+  png: 'Image',
+  webp: 'Image',
+  gif: 'Image',
+  avif: 'Image',
+  bmp: 'Image',
+}
+
+/** Formats the viewer can actually show, rather than merely list. */
+const PREVIEWABLE_KINDS = new Set([
+  MODULE_FILE_KIND.PDF,
+  MODULE_FILE_KIND.IMAGE,
+  MODULE_FILE_KIND.TEXT,
+  MODULE_FILE_KIND.TABLE,
+  MODULE_FILE_KIND.SPREADSHEET,
+  MODULE_FILE_KIND.CODE,
+  MODULE_FILE_KIND.NOTEBOOK,
+])
+
+/**
+ * Every extension a module may carry.
+ *
+ * The brief names PDF, PowerPoint, Excel, Word, TXT/CSV, source code and ZIP.
+ * The older Markdown/TSV/RTF/image formats are kept because existing modules
+ * already use them; removing one would strand a file that is already published.
+ */
+export const MODULE_FILE_EXTENSIONS = [
+  '.pdf',
+  '.ppt',
+  '.pptx',
+  '.xls',
+  '.xlsx',
+  '.xlsm',
+  '.doc',
+  '.docx',
+  '.txt',
+  '.csv',
+  '.tsv',
+  '.md',
+  '.rtf',
+  '.py',
+  '.java',
+  '.c',
+  '.cpp',
+  '.js',
+  '.html',
+  '.css',
+  '.ipynb',
+  '.zip',
+  '.jpg',
+  '.jpeg',
+  '.png',
+  '.webp',
+  '.gif',
+  '.avif',
+  '.bmp',
+]
+
+const MODULE_FILE_EXTENSION_SET = new Set(MODULE_FILE_EXTENSIONS)
+
+/** The sentence shown under the upload control. */
+export const MODULE_FILE_TYPE_SUMMARY =
+  'PDF, PowerPoint, Excel, Word, TXT/CSV, Python/Java/C/C++/JavaScript/HTML/CSS, Jupyter notebooks, ZIP and images'
+
+/** Default per-file ceiling. The server can lower or raise it with MODULE_FILE_MAX_MB. */
+export const DEFAULT_MODULE_MAX_BYTES = 100 * 1024 * 1024
+
+/** The `accept` attribute for a module file input. Mirrors the server allowlist. */
+export const MODULE_FILE_ACCEPT = MODULE_FILE_EXTENSIONS.join(',')
+
+/** The lower-cased extension of a filename, without the dot. */
 export function extensionOf(name) {
   const base = String(name ?? '')
     .split(/[\\/]/)
@@ -107,9 +226,10 @@ export function extensionOf(name) {
 /**
  * Decides how one module file should be presented.
  *
- * @param {{name?: string, url?: string}} file
+ * @param {{name?: string, url?: string, size?: number, mimeType?: string}} file
  * @returns {{kind: string, extension: string, label: string, name: string,
- *            url: string, size: number|null, previewable: boolean}}
+ *            url: string, size: number|null, mimeType: string|null,
+ *            previewable: boolean}}
  */
 export function classifyModuleFile(file) {
   const name = String(file?.name || '').trim() || 'file'
@@ -119,16 +239,17 @@ export function classifyModuleFile(file) {
   return {
     kind,
     extension,
-    label: KIND_LABELS[kind],
+    label: EXTENSION_LABELS[extension] || KIND_LABELS[kind] || 'File',
     name,
     url: String(file?.url || ''),
     size: Number.isFinite(file?.size) ? file.size : null,
+    mimeType: typeof file?.mimeType === 'string' ? file.mimeType : null,
     /*
      * Whether this page will attempt an in-browser view. False means the page
      * states the format and offers the download - which is the honest outcome, not
      * a failure state.
      */
-    previewable: kind !== MODULE_FILE_KIND.UNSUPPORTED,
+    previewable: PREVIEWABLE_KINDS.has(kind),
   }
 }
 
@@ -152,27 +273,76 @@ export function unsupportedReason(file) {
   return `This browser cannot display a ${name} on the page. Download it and open it in the application it belongs to.`
 }
 
-/** The `accept` attribute for a module file input. Mirrors the server allowlist. */
-export const MODULE_FILE_ACCEPT = [
-  '.pdf',
-  '.doc',
-  '.docx',
-  '.xls',
-  '.xlsx',
-  '.xlsm',
-  '.ppt',
-  '.pptx',
-  '.csv',
-  '.tsv',
-  '.txt',
-  '.md',
-  '.rtf',
-  '.zip',
-  '.jpg',
-  '.jpeg',
-  '.png',
-  '.webp',
-  '.gif',
-  '.avif',
-  '.bmp',
-].join(',')
+/**
+ * Checks a file before a single byte is sent.
+ *
+ * The server repeats both checks with its own authoritative limit. This pass is
+ * what lets the form say which queued file failed and why without making a
+ * request, especially for a large multi-file drop where one bad file should not
+ * hold up the rest.
+ *
+ * @returns {{ok: true, extension: string} | {ok: false, message: string}}
+ */
+export function validateModuleFile(file, { maxBytes = DEFAULT_MODULE_MAX_BYTES } = {}) {
+  if (!file) return { ok: false, message: 'No file was selected.' }
+
+  const name = String(file.name || 'file')
+  const extension = extensionOf(name)
+  if (!extension || !MODULE_FILE_EXTENSION_SET.has(`.${extension}`)) {
+    return {
+      ok: false,
+      message: `${name} is not an accepted learning-material format. Accepted: ${MODULE_FILE_EXTENSIONS.join(', ')}.`,
+    }
+  }
+
+  const size = Number(file.size)
+  if (!Number.isFinite(size) || size <= 0) {
+    return { ok: false, message: `${name} is empty, so it cannot be uploaded.` }
+  }
+
+  if (Number.isFinite(maxBytes) && maxBytes > 0 && size > maxBytes) {
+    return {
+      ok: false,
+      message: `${name} is ${formatBytes(size)}, over the ${formatBytes(maxBytes)} limit for one module file.`,
+    }
+  }
+
+  return { ok: true, extension }
+}
+
+/**
+ * Reads the limit from the server that will enforce it.
+ *
+ * The value is configuration, not a credential, and is served without the
+ * service key. A static preview or a network failure simply falls back to the
+ * same 100 MB default the server ships with, so the form still works.
+ */
+export async function fetchModuleUploadConfig({ signal } = {}) {
+  try {
+    const response = await fetch('/api/upload?config=moduleFile', {
+      headers: { accept: 'application/json' },
+      cache: 'no-store',
+      signal,
+    })
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+
+    const body = await response.json()
+    const maxBytes = Number(body?.maxBytes)
+    if (!Number.isFinite(maxBytes) || maxBytes <= 0) throw new Error('bad limit')
+
+    return {
+      maxBytes,
+      extensions: Array.isArray(body?.extensions) && body.extensions.length > 0
+        ? body.extensions
+        : MODULE_FILE_EXTENSIONS,
+      source: 'server',
+    }
+  } catch (error) {
+    if (error?.name === 'AbortError') throw error
+    return {
+      maxBytes: DEFAULT_MODULE_MAX_BYTES,
+      extensions: MODULE_FILE_EXTENSIONS,
+      source: 'default',
+    }
+  }
+}

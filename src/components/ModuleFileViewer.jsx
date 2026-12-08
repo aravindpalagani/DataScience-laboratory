@@ -52,10 +52,18 @@ export default function ModuleFileViewer({ file }) {
 
     const load = async () => {
       try {
-        if (info.kind === MODULE_FILE_KIND.TEXT) {
+        if (info.kind === MODULE_FILE_KIND.TEXT || info.kind === MODULE_FILE_KIND.CODE) {
           const text = await fetchText(info.url)
           if (cancelled) return
           setState({ status: 'ready', data: { text }, error: null })
+          return
+        }
+
+        if (info.kind === MODULE_FILE_KIND.NOTEBOOK) {
+          const text = await fetchText(info.url)
+          const notebook = readNotebook(text)
+          if (cancelled) return
+          setState({ status: 'ready', data: { notebook }, error: null })
           return
         }
 
@@ -180,10 +188,18 @@ export default function ModuleFileViewer({ file }) {
 
   if (state.status === 'unsupported') return null
 
-  if (info.kind === MODULE_FILE_KIND.TEXT) {
+  if (info.kind === MODULE_FILE_KIND.TEXT || info.kind === MODULE_FILE_KIND.CODE) {
     return (
       <div className="viewer">
         <pre className="viewer__text mono">{state.data?.text ?? ''}</pre>
+      </div>
+    )
+  }
+
+  if (info.kind === MODULE_FILE_KIND.NOTEBOOK) {
+    return (
+      <div className="viewer">
+        <NotebookView notebook={state.data?.notebook} file={info} />
       </div>
     )
   }
@@ -246,6 +262,116 @@ function SheetTable({ sheet, file }) {
           ))}
         </tbody>
       </table>
+    </div>
+  )
+}
+
+/**
+ * A notebook as readable cells.
+ *
+ * A .ipynb is JSON, not a document format the browser can render, so the honest
+ * preview is the cells themselves: markdown as written, code as written, and the
+ * plain-text part of each output. Images and rich MIME output are deliberately
+ * not rendered - they would need a second renderer and could execute content the
+ * uploader embedded. The caption says so rather than leaving a gap.
+ *
+ * The cell count is capped because a notebook is a sequence of small documents
+ * and a very long one would otherwise become one enormous page.
+ */
+const MAX_NOTEBOOK_CELLS = 120
+
+function readNotebook(text) {
+  let parsed
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    throw new PreviewUnavailable('This file is not readable as a Jupyter notebook.')
+  }
+
+  const rawCells = Array.isArray(parsed?.cells) ? parsed.cells : []
+  if (!rawCells.length) {
+    throw new PreviewUnavailable('This notebook has no cells to show.')
+  }
+
+  const cells = rawCells
+    .slice(0, MAX_NOTEBOOK_CELLS)
+    .map((cell, index) => {
+      const kind =
+        cell?.cell_type === 'markdown' ? 'Markdown' : cell?.cell_type === 'code' ? 'Code' : 'Raw'
+      const outputs = (Array.isArray(cell?.outputs) ? cell.outputs : [])
+        .map(notebookOutputText)
+        .filter(Boolean)
+
+      return {
+        index: index + 1,
+        kind,
+        source: textOf(cell?.source),
+        outputs,
+      }
+    })
+    .filter((cell) => cell.source || cell.outputs.length)
+
+  if (!cells.length) {
+    throw new PreviewUnavailable('This notebook has no text cells to show here.')
+  }
+
+  return { cells, truncated: rawCells.length > MAX_NOTEBOOK_CELLS }
+}
+
+/** Joins a notebook's source array, which is how the format stores line breaks. */
+function textOf(value) {
+  if (Array.isArray(value)) return value.join('')
+  return typeof value === 'string' ? value : ''
+}
+
+/** The plain-text part of one notebook output, or an error summary. */
+function notebookOutputText(output) {
+  if (!output) return ''
+  if (output.output_type === 'error') {
+    return [output.ename, output.evalue].filter(Boolean).join(': ')
+  }
+
+  const direct = textOf(output.text)
+  if (direct) return direct
+
+  const plain = output.data?.['text/plain']
+  return textOf(plain)
+}
+
+function NotebookView({ notebook, file }) {
+  if (!notebook?.cells?.length) {
+    return <p className="viewer__reason">This notebook has nothing to show.</p>
+  }
+
+  return (
+    <div className="notebook">
+      <p className="viewer__caption">
+        Showing the cells of {file.label.toLowerCase()} in order. Code is shown as it was
+        written, never run; images and rich output are not displayed here.
+      </p>
+
+      {notebook.cells.map((cell) => (
+        <section className="notebook__cell" key={cell.index} aria-label={`Cell ${cell.index}: ${cell.kind}`}>
+          <div className="notebook__head">
+            <span className="notebook__kind">{cell.kind}</span>
+            <span className="viewer__caption">Cell {cell.index}</span>
+          </div>
+
+          {cell.source && <pre className="notebook__source mono">{cell.source}</pre>}
+
+          {cell.outputs.map((output, index) => (
+            <pre className="notebook__output mono" key={index}>
+              {output}
+            </pre>
+          ))}
+        </section>
+      ))}
+
+      {notebook.truncated && (
+        <p className="viewer__caption">
+          This notebook has more cells than this page shows. Download it to read the rest.
+        </p>
+      )}
     </div>
   )
 }

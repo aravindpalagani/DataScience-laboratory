@@ -32,8 +32,8 @@ export default function HeroSection({
 
           <p className="hero__description">
             Move between subjects, build in hackathons, publish student projects and follow a
-            structured path from first principles to a working result. The Data Science
-            Laboratory is still here, now part of a larger academic platform.
+            structured path from first principles to a working result. The original laboratory
+            is still here, now part of a larger academic platform.
           </p>
 
           <div className="hero__actions">

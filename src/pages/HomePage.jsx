@@ -7,7 +7,7 @@ import Icon from '../components/Icon.jsx'
 import SearchBar from '../components/SearchBar.jsx'
 import { useAddedExperiments } from '../hooks/useAddedExperiments.js'
 import { searchExperiments as filterExperiments } from '../data/experiments.js'
-import { useContent, useExperiments } from '../store/ContentContext.jsx'
+import { useContent } from '../store/ContentContext.jsx'
 import { formatDateRange, relativeDeadline } from '../lib/platform.js'
 import { LEARNING_LEVELS, PROJECT_STAGES } from '../store/platformStore.js'
 
@@ -15,12 +15,11 @@ import { LEARNING_LEVELS, PROJECT_STAGES } from '../store/platformStore.js'
  * University platform home.
  *
  * The page is built from real published records. Sections with no records are
- * omitted rather than filled with sample content. The Data Science experiment
- * catalogue remains on the page because it is the original, fully populated
- * laboratory; Developer Mode is open and needs no PIN or account.
+ * omitted rather than filled with sample content. The experiment catalogue of
+ * the core subject stays on the page because it is the original, fully populated
+ * laboratory; the subject comes from the `core` flag rather than a fixed id.
  */
 export default function HomePage() {
-  const EXPERIMENTS = useExperiments()
   const shortlist = useAddedExperiments()
   const {
     publishedSubjects,
@@ -29,9 +28,23 @@ export default function HomePage() {
     publishedLearningPaths,
     publishedCareers,
     canEdit,
+    experimentsForSubject,
+    getSubjectCounts,
     requestExperimentsManager,
     getSubjectById,
   } = useContent()
+
+  /*
+   * The home page still opens on the original laboratory catalogue. Which
+   * subject that is comes from the `core` flag on the subject record, not from
+   * a hardcoded id, so the legacy entry points can follow the data if the
+   * institution ever changes its core subject.
+   */
+  const coreSubject = publishedSubjects.find((subject) => subject.core) || publishedSubjects[0] || null
+  const EXPERIMENTS = useMemo(
+    () => (coreSubject ? experimentsForSubject(coreSubject.id) : []),
+    [coreSubject, experimentsForSubject],
+  )
 
   const [query, setQuery] = useState('')
   const deferredQuery = useDeferredValue(query)
@@ -109,9 +122,7 @@ export default function HomePage() {
 
         <div className="home-subject-grid">
           {publishedSubjects.map((subject) => {
-            const projectCount = publishedProjects.filter(
-              (project) => project.subjectId === subject.id,
-            ).length
+            const counts = getSubjectCounts(subject.id)
             return (
               <article className={`home-subject home-subject--${subject.accent}`} key={subject.id}>
                 <div className="home-subject__head">
@@ -125,8 +136,9 @@ export default function HomePage() {
                 </h3>
                 <p className="home-subject__text">{subject.tagline}</p>
                 <div className="home-subject__meta">
-                  <span>{subject.id === 'data-science' ? EXPERIMENTS.length : subject.content?.experiments?.length ?? 0} experiments</span>
-                  <span>{projectCount} projects</span>
+                  <span>{counts.experiments} experiments</span>
+                  <span>{counts.modules} modules</span>
+                  <span>{counts.projects} projects</span>
                 </div>
                 <Link className="home-subject__cta" to={`/subjects/${subject.id}`}>
                   Enter {subject.name}
@@ -294,24 +306,32 @@ export default function HomePage() {
       <section className="home-section" id="experiments" aria-labelledby="experiments-title">
         <div className="section-heading">
           <div>
-            <span className="eyebrow">Data Science Laboratory</span>
+            <span className="eyebrow">
+              {coreSubject ? `${coreSubject.shortName || coreSubject.name} Laboratory` : 'Laboratory'}
+            </span>
             <h2 className="section-heading__title" id="experiments-title">
               Experiment catalogue
             </h2>
           </div>
           <div className="section-heading__actions">
-            {canEdit && (
-              <button type="button" className="btn btn--primary btn--add" onClick={requestExperimentsManager}>
+            {canEdit && coreSubject && (
+              <button
+                type="button"
+                className="btn btn--primary btn--add"
+                onClick={() => requestExperimentsManager(coreSubject.id)}
+              >
                 <span className="btn__plus" aria-hidden="true">
                   <Icon name="plus" size={15} strokeWidth={2.4} />
                 </span>
                 Manage
               </button>
             )}
-            <Link className="btn btn--ghost" to="/subjects/data-science/experiments">
-              Subject view
-              <Icon name="arrowRight" size={15} />
-            </Link>
+            {coreSubject && (
+              <Link className="btn btn--ghost" to={`/subjects/${coreSubject.id}/experiments`}>
+                Subject view
+                <Icon name="arrowRight" size={15} />
+              </Link>
+            )}
           </div>
         </div>
 

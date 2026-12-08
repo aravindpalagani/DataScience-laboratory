@@ -118,7 +118,7 @@ const ALLOWED_TYPES = {
    * what a lab module actually carries; nothing else is admitted.
    */
   moduleFile:
-    /^(application\/pdf|application\/msword|application\/vnd\.ms-excel|application\/vnd\.ms-powerpoint|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document|application\/vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet|application\/vnd\.ms-excel\.sheet\.macroEnabled\.12|application\/vnd\.openxmlformats-officedocument\.presentationml\.presentation|application\/vnd\.ms-powerpoint\.presentation\.macroEnabled\.12|text\/csv|application\/csv|text\/tab-separated-values|text\/plain|text\/markdown|text\/json|application\/json|text\/xml|application\/xml|application\/zip|application\/x-zip-compressed|application\/x-zip|multipart\/x-zip|application\/gzip|image\/png|image\/jpeg|image\/webp|image\/gif|image\/avif|image\/bmp)$/i,
+    /^(application\/pdf|application\/msword|application\/vnd\.ms-excel|application\/vnd\.ms-powerpoint|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document|application\/vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet|application\/vnd\.ms-excel\.sheet\.macroEnabled\.12|application\/vnd\.openxmlformats-officedocument\.presentationml\.presentation|application\/vnd\.ms-powerpoint\.presentation\.macroEnabled\.12|text\/csv|application\/csv|text\/tab-separated-values|text\/plain|text\/markdown|text\/json|application\/json|text\/xml|application\/xml|application\/zip|application\/x-zip-compressed|application\/x-zip|multipart\/x-zip|application\/gzip|image\/png|image\/jpeg|image\/webp|image\/gif|image\/avif|image\/bmp|text\/x-python|text\/x-python-code|application\/x-python|application\/python|text\/x-java|text\/x-java-source|application\/java|text\/x-c|text\/x-csrc|text\/x-c\+\+|text\/x-c\+\+src|text\/javascript|application\/javascript|application\/x-javascript|text\/jsx|text\/css|text\/html|application\/rtf|text\/rtf|application\/x-ipynb\+json|application\/ipynb|text\/ipynb)$/i,
 }
 
 
@@ -183,6 +183,7 @@ const ALLOWED_EXTENSIONS = {
     '.pdf',
     '.doc', '.docx', '.xls', '.xlsx', '.xlsm', '.ppt', '.pptx',
     '.csv', '.tsv', '.txt', '.md', '.rtf',
+    '.py', '.java', '.c', '.cpp', '.js', '.html', '.css', '.ipynb',
     '.zip',
     '.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif', '.bmp',
   ]),
@@ -308,8 +309,32 @@ const MAX_BYTES = {
    * Module material is a ceiling, not a target. A recorded lecture handed over as
    * a file can be large, and the same signed-storage route as a part video carries
    * anything past 4 MB, so this does not ask the function to proxy a big body.
+   *
+   * MODULE_FILE_MAX_MB can raise or lower it without a deploy of different code;
+   * see maxBytesFor below. The constant remains the default the endpoint reports
+   * when the variable is absent.
    */
   moduleFile: 100 * 1024 * 1024,
+}
+
+/**
+ * The live ceiling for one folder.
+ *
+ * Only module material is configurable today. A positive MODULE_FILE_MAX_MB in
+ * the deployment environment replaces the default; anything unreadable or
+ * non-positive falls back to it rather than silently disabling uploads. The
+ * browser reads the same number from GET /api/upload?config=moduleFile, so the
+ * validation it does before sending bytes agrees with the rule that will enforce
+ * them.
+ */
+export function maxBytesFor(folder, env = {}) {
+  const fallback = MAX_BYTES[folder]
+  if (folder !== 'moduleFile') return fallback
+
+  const configured = Number(env.MODULE_FILE_MAX_MB)
+  if (!Number.isFinite(configured) || configured <= 0) return fallback
+
+  return Math.floor(configured * 1024 * 1024)
 }
 
 /**
@@ -567,7 +592,7 @@ export function createAssetUploadHandler({
       }
     }
 
-    const limit = MAX_BYTES[folder]
+    const limit = maxBytesFor(folder, env)
     if (!Number.isFinite(size) || size <= 0) {
       return { status: 400, body: { error: 'invalid_request', message: 'The file has no size.' } }
     }
@@ -607,6 +632,7 @@ export function createAssetUploadHandler({
           url: publicUrl,
           name,
           size,
+          contentType,
         },
       }
     }
@@ -642,6 +668,7 @@ export function createAssetUploadHandler({
         url: publicUrl,
         name,
         size,
+        contentType,
       },
     }
   }
@@ -721,6 +748,30 @@ export function createAssetUploadHandler({
   }
 
   return async function handleAssetUpload(req) {
+    /*
+     * The one public read on this endpoint. It exposes a limit and an extension
+     * allowlist, not a credential, a path or anything a visitor could write.
+     * Serving it before the configuration guard means the form can explain the
+     * rule even while the storage credentials are missing.
+     */
+    if (req.method === 'GET') {
+      if (req.query?.config !== 'moduleFile') {
+        return {
+          status: 405,
+          body: { error: 'method_not_allowed', message: 'Use POST, PUT or DELETE.' },
+        }
+      }
+
+      return {
+        status: 200,
+        body: {
+          folder: 'moduleFile',
+          maxBytes: maxBytesFor('moduleFile', req.env),
+          extensions: allowedExtensionsFor('moduleFile'),
+        },
+      }
+    }
+
     const blocked = guard(req)
     if (blocked) return blocked
 

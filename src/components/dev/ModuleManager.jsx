@@ -3,10 +3,11 @@ import { Link } from 'react-router-dom'
 
 import { useContent } from '../../store/ContentContext.jsx'
 import { hasErrors } from '../../lib/validation.js'
-import { MODULE_FILE_ACCEPT, formatBytes } from '../../lib/moduleFiles.js'
-import DatasetFilesField from '../DatasetFilesField.jsx'
+import { removeAssetFile } from '../../lib/assets.js'
+import { formatBytes } from '../../lib/moduleFiles.js'
 import Icon from '../Icon.jsx'
 import ConfirmDialog from './ConfirmDialog.jsx'
+import ModuleMaterialsField from './ModuleMaterialsField.jsx'
 import { TextAreaField, TextField } from './fields.jsx'
 
 /**
@@ -26,8 +27,26 @@ import { TextAreaField, TextField } from './fields.jsx'
  * is a property of the store, not a promise made by this UI - and the confirmation
  * dialog names only the module, so a reader is never left expecting otherwise.
  */
-export default function ModuleManager({ onSaved }) {
-  const { modules, saveModule, deleteModule, moveModule, beginModuleDraft } = useContent()
+export default function ModuleManager({ onSaved, subjectId = null }) {
+  const {
+    modules: allModules,
+    saveModule,
+    deleteModule,
+    moveModule,
+    beginModuleDraft,
+  } = useContent()
+
+  /*
+   * The module collection is shared, and each module names its subject. This
+   * filter is the whole of the per-subject isolation: the editor never sees
+   * another subject's modules, and every module it creates carries this
+   * subject's id.
+   */
+  const modules = useMemo(
+    () =>
+      subjectId ? allModules.filter((module) => module.subjectId === subjectId) : allModules,
+    [allModules, subjectId],
+  )
 
   /*
    * `draft` is null until one is chosen: nothing open by default, and a new module
@@ -39,25 +58,62 @@ export default function ModuleManager({ onSaved }) {
   const [original, setOriginal] = useState(null)
   const [confirming, setConfirming] = useState(null)
   const [errors, setErrors] = useState({})
+  /* True while learning material is still uploading; Save waits for it. */
+  const [materialsBusy, setMaterialsBusy] = useState(false)
 
-  const close = () => {
+  /**
+   * Removes objects that were uploaded for a draft which was never saved.
+   *
+   * A successful upload happens as soon as the bytes arrive, before the module is
+   * saved, so Cancel has to clean up after it or the bucket accumulates files no
+   * record names. Files that were already on the module are deliberately excluded:
+   * they are still published, and only a successful Save may delete one.
+   */
+  const discardUnsavedUploads = (draftModule, source) => {
+    if (!draftModule) return
+    const saved = new Set((source?.files ?? []).map((file) => file.path).filter(Boolean))
+    for (const file of draftModule.files ?? []) {
+      if (file.path && !saved.has(file.path)) void removeAssetFile(file.path)
+    }
+  }
+
+  /** Deletes the objects the saved module no longer names. */
+  const deleteRemovedFiles = (draftModule, source) => {
+    if (!source) return
+    const kept = new Set((draftModule.files ?? []).map((file) => file.path).filter(Boolean))
+    for (const file of source.files ?? []) {
+      if (file.path && !kept.has(file.path)) void removeAssetFile(file.path)
+    }
+  }
+
+  const close = ({ discard = true } = {}) => {
+    if (discard) discardUnsavedUploads(draft, original)
     setDraft(null)
     setOriginal(null)
     setErrors({})
+    setMaterialsBusy(false)
   }
 
-  const patch = (changes) => setDraft((current) => ({ ...current, ...changes }))
+  /*
+   * An upload can finish just as the panel closes. Patching a draft that no
+   * longer exists would recreate it as a stray object containing only files, so
+   * a late update is ignored once the draft is null.
+   */
+  const patch = (changes) =>
+    setDraft((current) => (current ? { ...current, ...changes } : current))
 
   const openExisting = (module) => {
     setOriginal(module)
     setDraft({ ...module, files: [...module.files] })
     setErrors({})
+    setMaterialsBusy(false)
   }
 
   const openNew = () => {
     setOriginal(null)
-    setDraft(beginModuleDraft())
+    setDraft(beginModuleDraft(subjectId || 'data-science'))
     setErrors({})
+    setMaterialsBusy(false)
   }
 
   const changed =
@@ -76,13 +132,28 @@ export default function ModuleManager({ onSaved }) {
     }
 
     setErrors({})
-    saveModule({
+
+    const savedDraft = {
       ...draft,
       name: draft.name.trim(),
       description: String(draft.description ?? '').trim(),
-    })
+    }
+
+    /*
+     * The draft closes immediately, as it always has. Whether its files should be
+     * deleted depends on the write that is still in flight, so the captured draft
+     * is settled against the result: a successful save deletes only the objects
+     * the module used to have, while a failed one leaves the published record
+     * untouched and clears the uploads that never reached it.
+     */
+    const result = saveModule(savedDraft)
     onSaved?.()
-    close()
+    close({ discard: false })
+
+    result.then((outcome) => {
+      if (outcome?.ok) deleteRemovedFiles(savedDraft, original)
+      else discardUnsavedUploads(savedDraft, original)
+    })
   }
 
   return (
@@ -176,7 +247,7 @@ export default function ModuleManager({ onSaved }) {
             <h3 className="dev-card__title">
               {original ? `Edit module — ${original.name || 'Untitled'}` : 'New module'}
             </h3>
-            <button type="button" className="btn btn--ghost" onClick={close}>
+            <button type="button" className="btn btn--ghost" onClick={() => close()}>
               Close
             </button>
           </div>
@@ -209,24 +280,16 @@ export default function ModuleManager({ onSaved }) {
             />
 
             {/*
-              Module resource files.
-
-              The same FileButton, the same /api/upload endpoint, the same bucket -
-              only the folder this list writes to differs. PDF, Excel, Word,
-              PowerPoint, CSV, TXT, ZIP and images are all accepted, and the
-              original filename is preserved so the download carries the name the
-              file actually had.
+              Learning material. Multi-select and drag-and-drop, but the same
+              /api/upload endpoint and the same lab-assets bucket as every other
+              file on the site - see ModuleMaterialsField for why it is its own
+              control rather than another single-file button.
             */}
-            <DatasetFilesField
-              label="Module files"
-              uploadLabel="Upload a module file"
+            <ModuleMaterialsField
+              key={draft.id}
               files={draft.files ?? []}
               onChange={(files) => patch({ files })}
-              folder="moduleFile"
-              accept={MODULE_FILE_ACCEPT}
-              itemNoun="file"
-              emptyHint="No files on this module yet. Upload as many as it needs."
-              hint="PDF, Excel, Word, PowerPoint, CSV, TXT, ZIP or an image. The original filename is kept."
+              onBusyChange={setMaterialsBusy}
             />
           </div>
 
@@ -242,12 +305,16 @@ export default function ModuleManager({ onSaved }) {
               type="button"
               className="btn btn--primary"
               onClick={save}
-              disabled={!changed || hasErrors(errors)}
+              disabled={!changed || hasErrors(errors) || materialsBusy}
             >
               <Icon name="check" size={16} />
-              {original ? 'Save module' : 'Create module'}
+              {materialsBusy
+                ? 'Uploading…'
+                : original
+                  ? 'Save module'
+                  : 'Create module'}
             </button>
-            <button type="button" className="btn" onClick={close}>
+            <button type="button" className="btn" onClick={() => close()}>
               Cancel
             </button>
 
@@ -279,9 +346,23 @@ export default function ModuleManager({ onSaved }) {
         onCancel={() => setConfirming(null)}
         onConfirm={() => {
           if (confirming) {
-            deleteModule(confirming.id)
+            const removed = modules.find((module) => module.id === confirming.id)
+            const result = deleteModule(confirming.id)
+
             /* A module being deleted must not leave its own form open above it. */
-            if (original?.id === confirming.id) close()
+            if (original?.id === confirming.id) close({ discard: false })
+
+            /*
+             * The record is gone first, so a failed delete cannot leave the module
+             * pointing at objects that no longer exist. Only after the write
+             * succeeds are the files it owned removed from the bucket.
+             */
+            result.then((outcome) => {
+              if (!outcome?.ok) return
+              for (const file of removed?.files ?? []) {
+                if (file.path) void removeAssetFile(file.path)
+              }
+            })
           }
           setConfirming(null)
         }}

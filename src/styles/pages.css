@@ -1357,6 +1357,21 @@
   gap: var(--sp-2);
 }
 
+/*
+ * The result of "Download all". It is a sentence, not a toast: a visitor who
+ * looked away while several files saved needs to be able to read which one did
+ * not, and an error here stays until the next attempt.
+ */
+.module__download-note {
+  margin: 0 0 var(--sp-3);
+  font-size: var(--fs-xs);
+  color: var(--ink-500);
+}
+
+.module__download-note--error {
+  color: var(--mbu-red-600);
+}
+
 /* ================================================================== *
    Module file viewer
    ================================================================== */
@@ -1446,4 +1461,71 @@
   flex-wrap: wrap;
   gap: var(--sp-2);
   margin-top: var(--sp-4);
+}
+
+/*
+ * A notebook is a stack of cells, not one file preview. Each cell keeps its
+ * source and its output together, so a reader can see which code produced
+ * which result - the reason the format exists at all.
+ */
+.notebook {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.notebook__cell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+
+.notebook__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.notebook__kind {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.125rem var(--sp-2);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-600);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-xs);
+}
+
+.notebook__source,
+.notebook__output {
+  max-height: 32rem;
+  margin: 0;
+  padding: var(--sp-3);
+  overflow: auto;
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-radius: var(--r-sm);
+}
+
+.notebook__source {
+  background: var(--code-bg);
+  color: var(--code-fg);
+  border: 1px solid var(--code-line);
+}
+
+.notebook__output {
+  background: var(--surface-2);
+  color: var(--ink-700);
+  border: 1px solid var(--line);
 }

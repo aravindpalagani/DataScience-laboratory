@@ -27,7 +27,13 @@ const TABS = [
   { id: 'registrations', label: 'Registrations', icon: 'inbox' },
 ]
 
-const SECTION_MANAGED = SUBJECT_SECTIONS.filter((section) => section.id !== 'projects')
+const SECTION_MANAGED = SUBJECT_SECTIONS
+
+/*
+ * Experiments, modules and projects have dedicated collections and editors.
+ * Tools, resources and lab are entries owned by the subject's content block.
+ */
+const DEDICATED_SECTIONS = new Set(['experiments', 'modules', 'projects'])
 
 function statusBadge(published) {
   return published ? (
@@ -64,6 +70,7 @@ export default function DeveloperModePage() {
     publishedLearningPaths,
     publishedCareers,
     getSubjectById,
+    getSubjectCounts,
     saveSubject,
     deleteSubject,
     saveHackathon,
@@ -182,9 +189,16 @@ export default function DeveloperModePage() {
           icon: 'layers',
           accent: 'navy',
           order: subjects.length + 1,
+          core: false,
           published: false,
           highlights: [],
           content: { experiments: [], modules: [], tools: [], resources: [], lab: [] },
+          /*
+           * A new subject starts with six real, empty sections. The flag keeps
+           * any future section defaults from appearing in a subject that was
+           * created deliberately empty.
+           */
+          contentSeeded: true,
         }
       : drafts[kind]?.()
     if (draft) setEditing({ kind, value: draft, isNew: true })
@@ -315,7 +329,7 @@ export default function DeveloperModePage() {
               badges: (
                 <>
                   {statusBadge(subject.published)}
-                  {subject.id === 'data-science' && <span className="chip">Core subject</span>}
+                  {subject.core && <span className="chip">Core subject</span>}
                 </>
               ),
               actions: (
@@ -328,23 +342,21 @@ export default function DeveloperModePage() {
                     <Icon name="fileText" size={14} />
                     Edit
                   </button>
-                  {subject.id !== 'data-science' && (
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() => selectSubject(subject.id, 'experiments')}
-                    >
-                      <Icon name="layers" size={14} />
-                      Sections
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => selectSubject(subject.id, 'experiments')}
+                  >
+                    <Icon name="layers" size={14} />
+                    Sections
+                  </button>
                   <button
                     type="button"
                     className="btn btn--ghost"
-                    disabled={subject.id === 'data-science'}
+                    disabled={subject.core}
                     title={
-                      subject.id === 'data-science'
-                        ? 'The core Data Science subject cannot be deleted; its laboratory routes depend on it.'
+                      subject.core
+                        ? 'The core subject cannot be deleted; the legacy laboratory routes depend on it.'
                         : undefined
                     }
                     onClick={() =>
@@ -369,6 +381,7 @@ export default function DeveloperModePage() {
             <SubjectSectionsManager
               subject={selectedSubject}
               sectionId={selectedSectionId}
+              counts={getSubjectCounts(selectedSubject.id, { includeDrafts: true })}
               onSection={(sectionId) => selectSubject(selectedSubject.id, sectionId)}
               onNewEntry={(sectionId) =>
                 setEditing({
@@ -398,8 +411,8 @@ export default function DeveloperModePage() {
                   message: 'This entry will be removed from this subject section.',
                 })
               }
-              onExperiments={requestExperimentsManager}
-              onModules={requestModulesManager}
+              onExperiments={() => requestExperimentsManager(selectedSubject.id)}
+              onModules={() => requestModulesManager(selectedSubject.id)}
               onOpenProjects={() => setTab('projects')}
             />
           )}
@@ -838,6 +851,7 @@ function OverviewTab({ content, counts, onTab, onExperiments, onModules }) {
 function SubjectSectionsManager({
   subject,
   sectionId,
+  counts,
   onSection,
   onNewEntry,
   onEditEntry,
@@ -847,8 +861,8 @@ function SubjectSectionsManager({
   onOpenProjects,
 }) {
   const section = SECTION_MANAGED.find((entry) => entry.id === sectionId) || SECTION_MANAGED[0]
-  const entries = subject.content?.[section.id] || []
-  const core = subject.id === 'data-science'
+  const dedicated = DEDICATED_SECTIONS.has(section.id)
+  const entries = dedicated ? [] : subject.content?.[section.id] || []
 
   return (
     <section className="admin-section-manager" aria-labelledby="section-manager-title">
@@ -859,12 +873,12 @@ function SubjectSectionsManager({
             {subject.name}
           </h2>
           <p className="admin-section-manager__text">
-            {core
-              ? 'The Data Science laboratory has its own richer editors. Use them for experiments and modules; the other sections are static pages maintained in the project.'
-              : 'Each section owns its own entries. Nothing is copied from another subject.'}
+            Every section belongs to this subject. Experiments and modules use the laboratory
+            editors, projects are shared with the Projects tab, and tools, resources and lab are
+            entries owned here. Nothing is copied from another subject.
           </p>
         </div>
-        {!core && (
+        {!dedicated && (
           <button type="button" className="btn btn--primary" onClick={() => onNewEntry(section.id)}>
             <Icon name="plus" size={15} />
             Add to {section.label}
@@ -884,35 +898,40 @@ function SubjectSectionsManager({
           >
             <Icon name={entry.icon} size={14} />
             {entry.label}
-            {!core && (
-              <span className="admin-section-tab__count">
-                {subject.content?.[entry.id]?.length ?? 0}
-              </span>
-            )}
+            <span className="admin-section-tab__count">{counts?.[entry.id] ?? 0}</span>
           </button>
         ))}
       </div>
 
-      {core ? (
+      {dedicated ? (
         <div className="admin-core-actions">
           <p className="admin-panel__text">
-            Experiments and modules have dedicated editors. Projects are managed in the
-            Projects tab. Tools, resources and the lab page are static subject pages in the
-            original site.
+            {section.id === 'experiments' &&
+              `Experiments for ${subject.name} are records in the shared experiment catalogue. The editor shows this subject's experiments only, and every new experiment is saved to this subject.`}
+            {section.id === 'modules' &&
+              `Modules for ${subject.name} are records in the shared module library. The editor shows this subject's modules only, and every new module is saved to this subject.`}
+            {section.id === 'projects' &&
+              'Projects are shared with the Projects tab. Each project carries its subject, so a project added here can appear on this subject page and nowhere else.'}
           </p>
           <div className="admin-panel__actions">
-            <button type="button" className="btn" onClick={onExperiments}>
-              <Icon name="flask" size={15} />
-              Experiments editor
-            </button>
-            <button type="button" className="btn" onClick={onModules}>
-              <Icon name="layers" size={15} />
-              Modules editor
-            </button>
-            <button type="button" className="btn btn--ghost" onClick={onOpenProjects}>
-              <Icon name="grid" size={15} />
-              Projects
-            </button>
+            {section.id === 'experiments' && (
+              <button type="button" className="btn" onClick={onExperiments}>
+                <Icon name="flask" size={15} />
+                Experiments editor
+              </button>
+            )}
+            {section.id === 'modules' && (
+              <button type="button" className="btn" onClick={onModules}>
+                <Icon name="layers" size={15} />
+                Modules editor
+              </button>
+            )}
+            {section.id === 'projects' && (
+              <button type="button" className="btn" onClick={onOpenProjects}>
+                <Icon name="grid" size={15} />
+                Projects
+              </button>
+            )}
           </div>
         </div>
       ) : entries.length === 0 ? (

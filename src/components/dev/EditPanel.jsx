@@ -156,6 +156,7 @@ export default function EditPanel({ open, onClose }) {
               onSaved={markSaved}
               createNew={kind === 'new-experiment'}
               editExperimentId={kind === 'new-experiment' ? null : editRequest?.experimentId}
+              subjectId={editRequest?.subjectId ?? null}
             />
           )}
 
@@ -167,7 +168,9 @@ export default function EditPanel({ open, onClose }) {
             list, exactly as the experiment manager does, and creating a module is
             a separate step from inside it.
           */}
-          {kind === 'modules' && <ModuleManager onSaved={markSaved} />}
+          {kind === 'modules' && (
+            <ModuleManager onSaved={markSaved} subjectId={editRequest?.subjectId ?? null} />
+          )}
 
           {kind === 'site' && (
             <>

@@ -25,8 +25,17 @@ import RoutePending from '../components/RoutePending.jsx'
  * lab-assets bucket, and the metadata is the existing site_content document.
  * Nothing here is a second system.
  */
-export default function ModulesPage() {
-  const { modules, requestModulesManager, contentPending, sync, retrySync } = useContent()
+export default function ModulesPage({ subject = null }) {
+  const { modules: allModules, requestModulesManager, contentPending, sync, retrySync } = useContent()
+
+  /*
+   * One module collection, filtered by subject. The top-level `/modules` route
+   * passes no subject and shows the whole library; a subject section passes its
+   * record and sees only its own modules.
+   */
+  const modules = subject
+    ? allModules.filter((module) => module.subjectId === subject.id)
+    : allModules
 
   const connectionError = sync?.error ?? null
   const retrying = Boolean(sync?.retrying)
@@ -48,7 +57,7 @@ export default function ModulesPage() {
     async (module) => {
       const url = new URL(modulePath(module.id), window.location.origin).href
       const payload = {
-        title: `${module.name} — Data Science Laboratory`,
+        title: `${module.name} — ${subject ? subject.name : 'MBU Laboratory'}`,
         text: module.description || module.name,
         url,
       }
@@ -86,7 +95,11 @@ export default function ModulesPage() {
             <Icon name="layers" size={12} />
             {connectionError && modules.length === 0
               ? 'Library unavailable'
-              : `${modules.length} ${modules.length === 1 ? 'module' : 'modules'}`}
+              : subject
+                ? `${subject.name} · ${modules.length} ${
+                    modules.length === 1 ? 'module' : 'modules'
+                  }`
+                : `${modules.length} ${modules.length === 1 ? 'module' : 'modules'}`}
           </span>
           <h1 className="page-head__title">Modules</h1>
           <p className="page-head__lead">
@@ -97,10 +110,12 @@ export default function ModulesPage() {
                     modules.length === 1 ? 'module' : 'modules'
                   } from this browser. The module library could not be refreshed.`
               : modules.length === 0
-                ? 'Lecture notes, slides, datasets and worksheets, grouped by topic.'
+                ? subject
+                  ? `Lecture notes, slides, datasets and worksheets for ${subject.name}, grouped by topic.`
+                  : 'Lecture notes, slides, datasets and worksheets, grouped by topic.'
                 : `${fileTotal} ${fileTotal === 1 ? 'file' : 'files'} across ${modules.length} ${
                     modules.length === 1 ? 'module' : 'modules'
-                  }.`}
+                  }${subject ? ` in ${subject.name}` : ''}.`}
           </p>
         </div>
 
@@ -110,7 +125,11 @@ export default function ModulesPage() {
           explicit step - the same contract "+ ADD" has for experiments, so opening
           it can never publish anything.
         */}
-        <button type="button" className="btn btn--primary btn--add-module" onClick={requestModulesManager}>
+        <button
+          type="button"
+          className="btn btn--primary btn--add-module"
+          onClick={() => requestModulesManager(subject?.id)}
+        >
           <span className="btn__plus" aria-hidden="true">
             <Icon name="plus" size={15} strokeWidth={2.4} />
           </span>
@@ -175,7 +194,11 @@ export default function ModulesPage() {
               A module holds lecture notes, slides, datasets and worksheets for one topic. Use
               <strong> + ADD MODULE</strong> to create the first one.
             </p>
-            <button type="button" className="btn btn--primary" onClick={requestModulesManager}>
+            <button
+              type="button"
+              className="btn btn--primary"
+              onClick={() => requestModulesManager(subject?.id)}
+            >
               <span className="btn__plus" aria-hidden="true">
                 <Icon name="plus" size={15} strokeWidth={2.4} />
               </span>
@@ -226,7 +249,7 @@ export default function ModulesPage() {
                   <button
                     type="button"
                     className="btn btn--ghost"
-                    onClick={requestModulesManager}
+                    onClick={() => requestModulesManager(subject?.id)}
                     aria-label={`Edit ${module.name || 'module'}`}
                   >
                     Edit

@@ -19,6 +19,11 @@
  * card on the public site.
  */
 
+import { SUBJECT_SECTION_DEFAULTS } from '../data/subjectSectionDefaults.js'
+
+/** The subject the original, pre-subject records belong to. */
+export const DEFAULT_SUBJECT_ID = 'data-science'
+
 /* ------------------------------------------------------------------ *
  * Small, shared helpers
  * ------------------------------------------------------------------ */
@@ -182,11 +187,41 @@ export function normaliseSubjectEntry(value) {
     title,
     description: text(value.description),
     url: safeUrl(value.url),
+    /*
+     * A resource entry can be a group of links (the original Data Science
+     * Resources page) or a bullet list of plain lines (the Lab page). Both use
+     * the same shape: `{ label, url }`, with an empty url for a line that is
+     * not a link.
+     */
+    items: normaliseEntryItems(value.items),
+    icon: clean(value.icon),
     level: clean(value.level),
     duration: clean(value.duration),
     meta: clean(value.meta),
     type: clean(value.type),
+    /*
+     * Section entries are publishable in the same way as every other platform
+     * record. A document written before this field existed has no `published`
+     * key; it is treated as published so no existing entry disappears.
+     */
+    published: value.published !== false,
   }
+}
+
+function normaliseEntryItems(value) {
+  if (!Array.isArray(value)) return []
+  return value
+    .map((item) => {
+      if (typeof item === 'string') {
+        const label = clean(item)
+        return label ? { label, url: '' } : null
+      }
+      if (!item || typeof item !== 'object') return null
+      const label = clean(item.label || item.title)
+      if (!label) return null
+      return { label, url: safeUrl(item.url) }
+    })
+    .filter(Boolean)
 }
 
 export function normaliseSubjectContent(value) {
@@ -204,6 +239,25 @@ export function normaliseSubject(value, index = 0) {
   const name = clean(value.name)
   if (!name) return null
   const id = clean(value.id) || slugify(name, `subject-${index + 1}`)
+  const content = normaliseSubjectContent(value.content)
+
+  /*
+   * Tools, Resources and Lab used to be static pages. Their original content
+   * is seeded into the subject that owned those pages, but only when the
+   * record has never had a content block of its own. `contentSeeded` is stored
+   * with the record, so deleting the last entry later does not make the
+   * defaults reappear: an empty section becomes a real, saved empty section.
+   */
+  const defaults = SUBJECT_SECTION_DEFAULTS[id]
+  const empty = SUBJECT_SECTIONS.every((section) => !content[section.id]?.length)
+  const seededDefaults = !value.contentSeeded && empty && Boolean(defaults)
+  if (seededDefaults) {
+    for (const section of SUBJECT_SECTIONS) {
+      const rows = defaults[section.id]
+      if (rows?.length) content[section.id] = rows.map(normaliseSubjectEntry).filter(Boolean)
+    }
+  }
+
   return {
     id,
     name,
@@ -214,9 +268,20 @@ export function normaliseSubject(value, index = 0) {
     icon: normaliseIcon(value.icon, 'layers'),
     accent: oneOf(value.accent, ['red', 'navy', 'gold'], 'navy'),
     order: Number.isFinite(Number(value.order)) ? Math.trunc(Number(value.order)) : index + 1,
+    /*
+     * A core subject is the one the legacy top-level routes depend on. It is
+     * protected from deletion by data rather than by a hardcoded id, so any
+     * future subject can be marked core without touching a component.
+     */
+    core: value.core === true,
     published: value.published !== false,
+    /*
+     * True once the content block has been created or defaulted. It stops the
+     * legacy defaults above from returning after a developer empties a section.
+     */
+    contentSeeded: value.contentSeeded === true || !empty || !defaults || seededDefaults,
     highlights: normaliseStringList(value.highlights),
-    content: normaliseSubjectContent(value.content),
+    content,
   }
 }
 
@@ -635,13 +700,15 @@ export function createPlatformSeed() {
         icon: 'chart',
         accent: 'red',
         order: 1,
+        core: true,
         published: true,
         highlights: [
           'Ten guided experiments with code and captured output',
           'Downloadable datasets, notebooks and module files',
           'A browser-based Python playground inside every part',
         ],
-        content: {},
+        contentSeeded: true,
+        content: SUBJECT_SECTION_DEFAULTS['data-science'],
       },
       {
         id: 'cloud-computing',
@@ -667,6 +734,7 @@ export function createPlatformSeed() {
           resources: [],
           lab: [],
         },
+        contentSeeded: true,
       },
     ]),
     hackathons: [],
@@ -758,17 +826,16 @@ export function isRegistrationClosed(hackathon, today = new Date()) {
 
 export function subjectSectionCount(subject, sectionId, context = {}) {
   if (!subject) return 0
-  if (subject.id === 'data-science') {
-    const counts = {
-      experiments: context.experimentCount ?? 0,
-      modules: context.moduleCount ?? 0,
-      tools: context.toolCount ?? 0,
-      projects: context.projectCount ?? 0,
-      resources: context.resourceCount ?? 0,
-      lab: 1,
-    }
-    return counts[sectionId] ?? 0
-  }
+
+  /*
+   * Experiments, modules and projects are first-class collections shared by
+   * every subject. Their counts come from the caller, because the collections
+   * live outside the subject record. Tools, resources and lab are entries owned
+   * by the subject itself.
+   */
+  if (sectionId === 'experiments') return context.experimentCount ?? 0
+  if (sectionId === 'modules') return context.moduleCount ?? 0
+  if (sectionId === 'projects') return context.projectCount ?? 0
   return subject.content?.[sectionId]?.length ?? 0
 }
 
@@ -852,13 +919,11 @@ export function removeCareer(state, id) {
 /**
  * Inserts or replaces one entry inside one subject section.
  *
- * Data Science deliberately has no independent entry list: its sections render
- * the original experiments, modules and static subject pages. This mutation is
- * therefore only meaningful for a subject that owns content, and it refuses to
- * touch the Data Science record rather than creating a second, parallel catalogue.
+ * Every subject, including Data Science, owns its tools, resources and lab
+ * entries in the same content block. Experiments, modules and projects have
+ * richer collections of their own and are not written through this mutation.
  */
 export function upsertSubjectEntry(state, subjectId, sectionId, entry) {
-  if (subjectId === 'data-science') return state
   const subject = selectSubjectById(state, subjectId)
   if (!subject || !SUBJECT_SECTIONS.some((section) => section.id === sectionId)) return state
   const record = normaliseSubjectEntry(entry)
@@ -914,11 +979,11 @@ export function createEmptyHackathon() {
   }
 }
 
-export function createEmptyShowcaseProject() {
+export function createEmptyShowcaseProject(subjectId = 'data-science') {
   return {
     id: newRecordId('project'),
     title: '',
-    subjectId: 'data-science',
+    subjectId,
     category: 'Student project',
     summary: '',
     description: '',
@@ -978,9 +1043,12 @@ export function createEmptySubjectEntry() {
     title: '',
     description: '',
     url: '',
+    items: [],
+    icon: '',
     level: '',
     duration: '',
     meta: '',
     type: '',
+    published: false,
   }
 }

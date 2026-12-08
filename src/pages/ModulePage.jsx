@@ -1,8 +1,10 @@
+import { useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router-dom'
 
 import useResolvedModule from '../hooks/useResolvedModule.js'
 import { moduleFilePath } from '../components/ContextBar.jsx'
 import { classifyModuleFile, formatBytes } from '../lib/moduleFiles.js'
+import { useContent } from '../store/ContentContext.jsx'
 import Icon from '../components/Icon.jsx'
 import RoutePending from '../components/RoutePending.jsx'
 
@@ -20,10 +22,72 @@ import RoutePending from '../components/RoutePending.jsx'
 export default function ModulePage() {
   const { moduleId } = useParams()
   const { module, pending } = useResolvedModule(moduleId)
+  const { getSubjectById } = useContent()
+
+  const [downloading, setDownloading] = useState(false)
+  const [downloadNote, setDownloadNote] = useState(null)
 
   /* Same cold-load guard as the experiment routes. See hooks/useResolvedExperiment.js. */
   if (pending) return <RoutePending label="Loading this module" />
   if (!module) return <Navigate to="/not-found" replace />
+
+  /*
+   * The module's own subject decides where "back to modules" goes. The top-level
+   * `/modules` library still works; this only keeps a subject reader inside the
+   * subject they were browsing.
+   */
+  const subject = getSubjectById(module.subjectId)
+  const modulesHome = subject ? `/subjects/${subject.id}/modules` : '/modules'
+
+  /**
+   * Downloads every file on the module.
+   *
+   * Each file is fetched and saved through a blob URL rather than by clicking a
+   * plain link. A cross-origin `download` attribute is ignored by browsers, so a
+   * row of links to the bucket would open PDFs in a tab instead of saving them -
+   * fine for one file, not what "download all" promises. The fetch also means a
+   * file that is missing is reported instead of leaving the visitor with a tab
+   * that failed and no idea which one.
+   *
+   * Downloads are staggered: browsers treat a burst of saves as abusive and offer
+   * to block them, while a short gap keeps each one deliberate. The creation of
+   * each blob URL is paired with a revocation timeout so nothing is retained for
+   * the life of the page.
+   */
+  const downloadAll = async () => {
+    if (downloading || module.files.length === 0) return
+    setDownloading(true)
+    setDownloadNote(null)
+
+    const failed = []
+    let saved = 0
+
+    for (const file of module.files) {
+      try {
+        const response = await fetch(file.url, { credentials: 'omit' })
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+
+        const blob = await response.blob()
+        const objectUrl = URL.createObjectURL(blob)
+        const anchor = document.createElement('a')
+        anchor.href = objectUrl
+        anchor.download = file.name || 'module-file'
+        anchor.rel = 'noopener'
+        document.body.appendChild(anchor)
+        anchor.click()
+        anchor.remove()
+        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000)
+        saved += 1
+      } catch {
+        failed.push(file.name || 'a file')
+      }
+
+      if (module.files.length > 1) await new Promise((resolve) => window.setTimeout(resolve, 250))
+    }
+
+    setDownloading(false)
+    setDownloadNote({ saved, total: module.files.length, failed })
+  }
 
   return (
     <>
@@ -44,7 +108,7 @@ export default function ModulePage() {
       </div>
 
       <nav className="chip-row" aria-label="Breadcrumb" style={{ marginTop: 'var(--sp-4)' }}>
-        <Link className="chip" to="/modules">
+        <Link className="chip" to={modulesHome}>
           <Icon name="arrowLeft" size={14} />
           Back to modules
         </Link>
@@ -53,8 +117,43 @@ export default function ModulePage() {
       <section className="card card--pad" style={{ marginTop: 'var(--sp-5)' }}>
         <div className="card__head">
           <h2 className="card__title">Module files</h2>
-          <span className="badge badge--navy">{module.files.length}</span>
+
+          <span className="module__toolbar-actions">
+            {module.files.length > 0 && (
+              <button
+                type="button"
+                className="btn btn--ghost"
+                onClick={downloadAll}
+                disabled={downloading}
+              >
+                <Icon name="arrowDown" size={15} />
+                {downloading ? 'Downloading…' : 'Download all'}
+              </button>
+            )}
+            <span className="badge badge--navy">{module.files.length}</span>
+          </span>
         </div>
+
+        {downloadNote && (
+          <p
+            className={`module__download-note${
+              downloadNote.failed.length ? ' module__download-note--error' : ''
+            }`}
+            role="status"
+          >
+            {downloadNote.failed.length === 0
+              ? `Downloaded all ${downloadNote.total} ${
+                  downloadNote.total === 1 ? 'file' : 'files'
+                }.`
+              : `Downloaded ${downloadNote.saved} of ${downloadNote.total} files. Could not fetch ${
+                  downloadNote.failed.length === 1
+                    ? downloadNote.failed[0]
+                    : `${downloadNote.failed.length} files`
+                }. Use the individual Download link for ${
+                  downloadNote.failed.length === 1 ? 'it' : 'them'
+                }.`}
+          </p>
+        )}
 
         {module.files.length === 0 ? (
           <p className="rich__p">No files have been added to this module yet.</p>
