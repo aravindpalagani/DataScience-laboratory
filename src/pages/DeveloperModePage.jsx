@@ -7,6 +7,7 @@ import EmptyState from '../components/EmptyState.jsx'
 import Icon from '../components/Icon.jsx'
 import PlatformRecordForm from '../components/platform/PlatformRecordForm.jsx'
 import { useBodyScrollLock, useFocusTrap } from '../hooks/useFocusTrap.js'
+import { useTabIndicator } from '../hooks/useTabIndicator.js'
 import { formatDate } from '../lib/platform.js'
 import { useContent } from '../store/ContentContext.jsx'
 import {
@@ -863,6 +864,7 @@ function SubjectSectionsManager({
   const section = SECTION_MANAGED.find((entry) => entry.id === sectionId) || SECTION_MANAGED[0]
   const dedicated = DEDICATED_SECTIONS.has(section.id)
   const entries = dedicated ? [] : subject.content?.[section.id] || []
+  const [tabsRef, tabIndicatorRef] = useTabIndicator(section.id)
 
   return (
     <section className="admin-section-manager" aria-labelledby="section-manager-title">
@@ -886,7 +888,8 @@ function SubjectSectionsManager({
         )}
       </div>
 
-      <div className="admin-section-tabs" role="tablist" aria-label="Subject sections">
+      <div className="admin-section-tabs" role="tablist" aria-label="Subject sections" ref={tabsRef}>
+        <span className="tab-indicator tab-indicator--section" aria-hidden="true" ref={tabIndicatorRef} />
         {SECTION_MANAGED.map((entry) => (
           <button
             key={entry.id}

@@ -4,7 +4,9 @@ import { Link } from 'react-router-dom'
 import ExperimentCarousel from '../components/ExperimentCarousel.jsx'
 import HeroSection from '../components/HeroSection.jsx'
 import Icon from '../components/Icon.jsx'
+import Reveal from '../components/Reveal.jsx'
 import SearchBar from '../components/SearchBar.jsx'
+import Stagger from '../components/Stagger.jsx'
 import { useAddedExperiments } from '../hooks/useAddedExperiments.js'
 import { searchExperiments as filterExperiments } from '../data/experiments.js'
 import { useContent } from '../store/ContentContext.jsx'
@@ -107,7 +109,7 @@ export default function HomePage() {
       />
 
       <section className="home-section" id="subjects" aria-labelledby="home-subjects-title">
-        <div className="section-heading">
+        <Reveal className="section-heading">
           <div>
             <span className="eyebrow">Subjects</span>
             <h2 className="section-heading__title" id="home-subjects-title">
@@ -118,13 +120,13 @@ export default function HomePage() {
             All subjects
             <Icon name="arrowRight" size={15} />
           </Link>
-        </div>
+        </Reveal>
 
-        <div className="home-subject-grid">
+        <Stagger className="home-subject-grid">
           {publishedSubjects.map((subject) => {
             const counts = getSubjectCounts(subject.id)
             return (
-              <article className={`home-subject home-subject--${subject.accent}`} key={subject.id}>
+              <article className={`home-subject home-subject--${subject.accent}`} key={subject.id} data-pointer-card>
                 <div className="home-subject__head">
                   <span className="home-subject__mark">
                     <Icon name={subject.icon} size={24} />
@@ -147,12 +149,12 @@ export default function HomePage() {
               </article>
             )
           })}
-        </div>
+        </Stagger>
       </section>
 
       {featuredProjects.length > 0 && (
         <section className="home-section" aria-labelledby="home-projects-title">
-          <div className="section-heading">
+          <Reveal className="section-heading">
             <div>
               <span className="eyebrow">Projects</span>
               <h2 className="section-heading__title" id="home-projects-title">
@@ -163,14 +165,15 @@ export default function HomePage() {
               View gallery
               <Icon name="arrowRight" size={15} />
             </Link>
-          </div>
+          </Reveal>
 
-          <div className="platform-grid platform-grid--three">
+          <Stagger className="platform-grid platform-grid--three">
             {featuredProjects.map((project) => (
               <Link
                 className="platform-card card card--hover card--pad home-project-card"
                 key={project.id}
                 to={`/projects/${project.id}`}
+                data-pointer-card
               >
                 <div className="platform-card__head">
                   <span className="platform-card__icon">
@@ -193,13 +196,13 @@ export default function HomePage() {
                 </div>
               </Link>
             ))}
-          </div>
+          </Stagger>
         </section>
       )}
 
       {liveEvents.length > 0 && (
         <section className="home-section" aria-labelledby="home-hackathons-title">
-          <div className="section-heading">
+          <Reveal className="section-heading">
             <div>
               <span className="eyebrow">Hackathon</span>
               <h2 className="section-heading__title" id="home-hackathons-title">
@@ -210,11 +213,11 @@ export default function HomePage() {
               All hackathons
               <Icon name="arrowRight" size={15} />
             </Link>
-          </div>
+          </Reveal>
 
-          <div className="home-event-list">
+          <Stagger className="home-event-list">
             {liveEvents.map((event) => (
-              <Link className="home-event" key={event.id} to={`/hackathon/${event.id}`}>
+              <Link className="home-event" key={event.id} to={`/hackathon/${event.id}`} data-pointer-card>
                 <span className={`hackathon-phase hackathon-phase--${event.phase}`}>
                   {event.phase === 'ongoing' ? 'Ongoing' : 'Upcoming'}
                 </span>
@@ -230,13 +233,13 @@ export default function HomePage() {
                 <Icon name="arrowRight" size={18} className="home-event__go" />
               </Link>
             ))}
-          </div>
+          </Stagger>
         </section>
       )}
 
       {featuredPaths.length > 0 && (
         <section className="home-section" aria-labelledby="home-skills-title">
-          <div className="section-heading">
+          <Reveal className="section-heading">
             <div>
               <span className="eyebrow">Skill Learn</span>
               <h2 className="section-heading__title" id="home-skills-title">
@@ -247,11 +250,11 @@ export default function HomePage() {
               All paths
               <Icon name="arrowRight" size={15} />
             </Link>
-          </div>
+          </Reveal>
 
-          <div className="home-skill-grid">
+          <Stagger className="home-skill-grid">
             {featuredPaths.map((path) => (
-              <Link className="home-skill" key={path.id} to={`/skill-learn/${path.id}`}>
+              <Link className="home-skill" key={path.id} to={`/skill-learn/${path.id}`} data-pointer-card>
                 <span className="home-skill__icon">
                   <Icon name={path.icon} size={20} />
                 </span>
@@ -265,13 +268,13 @@ export default function HomePage() {
                 </div>
               </Link>
             ))}
-          </div>
+          </Stagger>
         </section>
       )}
 
       {activeCareers.length > 0 && (
         <section className="home-section" aria-labelledby="home-careers-title">
-          <div className="section-heading">
+          <Reveal className="section-heading">
             <div>
               <span className="eyebrow">Careers</span>
               <h2 className="section-heading__title" id="home-careers-title">
@@ -282,11 +285,11 @@ export default function HomePage() {
               All careers
               <Icon name="arrowRight" size={15} />
             </Link>
-          </div>
+          </Reveal>
 
-          <div className="home-career-list">
+          <Stagger className="home-career-list">
             {activeCareers.map((career) => (
-              <Link className="home-career" key={career.id} to={`/careers/${career.id}`}>
+              <Link className="home-career" key={career.id} to={`/careers/${career.id}`} data-pointer-card>
                 <span className="home-career__type">{career.type}</span>
                 <div className="home-career__body">
                   <h3 className="home-career__title">{career.title}</h3>
@@ -299,12 +302,12 @@ export default function HomePage() {
                 </span>
               </Link>
             ))}
-          </div>
+          </Stagger>
         </section>
       )}
 
       <section className="home-section" id="experiments" aria-labelledby="experiments-title">
-        <div className="section-heading">
+        <Reveal className="section-heading">
           <div>
             <span className="eyebrow">
               {coreSubject ? `${coreSubject.shortName || coreSubject.name} Laboratory` : 'Laboratory'}
@@ -333,7 +336,7 @@ export default function HomePage() {
               </Link>
             )}
           </div>
-        </div>
+        </Reveal>
 
         <div className="home-hero">
           <SearchBar

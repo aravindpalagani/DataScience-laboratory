@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import ContentToolbar from '../components/ContentToolbar.jsx'
 import EmptyState from '../components/EmptyState.jsx'
 import Icon from '../components/Icon.jsx'
+import Stagger from '../components/Stagger.jsx'
 import { useContent } from '../store/ContentContext.jsx'
 import { matchesQuery } from '../lib/platform.js'
 import { LEARNING_LEVELS } from '../store/platformStore.js'
@@ -123,11 +124,11 @@ export default function SkillLearnPage() {
           }
         />
       ) : (
-        <div className="path-grid">
+        <Stagger className="path-grid">
           {paths.map((path) => {
             const practice = path.steps.filter((step) => step.type === 'practice').length
             return (
-              <article className="path-card" key={path.id}>
+              <article className="path-card" key={path.id} data-pointer-card>
                 <div className="path-card__head">
                   <span className="path-card__icon">
                     <Icon name={path.icon} size={22} />
@@ -169,7 +170,7 @@ export default function SkillLearnPage() {
               </article>
             )
           })}
-        </div>
+        </Stagger>
       )}
     </>
   )

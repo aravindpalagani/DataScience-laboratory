@@ -1,6 +1,7 @@
 import { Link, Navigate, useParams } from 'react-router-dom'
 
 import Icon from '../components/Icon.jsx'
+import Stagger from '../components/Stagger.jsx'
 import { useContent } from '../store/ContentContext.jsx'
 import { LEARNING_LEVELS } from '../store/platformStore.js'
 
@@ -80,7 +81,7 @@ export default function LearningPathPage() {
         {path.steps.length === 0 ? (
           <p className="detail-block__empty">This path does not have any published steps yet.</p>
         ) : (
-          <ol className="path-step-list">
+          <Stagger as="ol" className="path-step-list">
             {path.steps.map((step, index) => {
               const type = STEP_TYPES[step.type] || STEP_TYPES.lesson
               const external = /^https?:\/\//i.test(step.url)
@@ -124,7 +125,7 @@ export default function LearningPathPage() {
                 </li>
               )
             })}
-          </ol>
+          </Stagger>
         )}
       </section>
 

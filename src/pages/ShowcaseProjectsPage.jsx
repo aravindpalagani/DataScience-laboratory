@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import ContentToolbar from '../components/ContentToolbar.jsx'
 import EmptyState from '../components/EmptyState.jsx'
 import Icon from '../components/Icon.jsx'
+import Stagger from '../components/Stagger.jsx'
 import { useContent } from '../store/ContentContext.jsx'
 import { matchesQuery } from '../lib/platform.js'
 import { PROJECT_STAGES } from '../store/platformStore.js'
@@ -153,9 +154,9 @@ export default function ShowcaseProjectsPage({ fixedSubject = null }) {
           }
         />
       ) : (
-        <div className="project-gallery">
+        <Stagger className="project-gallery">
           {projects.map((project) => (
-            <article className="project-tile" key={project.id}>
+            <article className="project-tile" key={project.id} data-pointer-card>
               <Link className="project-tile__media" to={`/projects/${project.id}`} tabIndex={-1} aria-hidden="true">
                 {project.imageUrl ? (
                   <img src={project.imageUrl} alt="" loading="lazy" decoding="async" />
@@ -202,7 +203,7 @@ export default function ShowcaseProjectsPage({ fixedSubject = null }) {
               </div>
             </article>
           ))}
-        </div>
+        </Stagger>
       )}
     </>
   )

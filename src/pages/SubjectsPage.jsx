@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import ContentToolbar from '../components/ContentToolbar.jsx'
 import EmptyState from '../components/EmptyState.jsx'
 import Icon from '../components/Icon.jsx'
+import Stagger from '../components/Stagger.jsx'
 import { useContent } from '../store/ContentContext.jsx'
 import { matchesQuery } from '../lib/platform.js'
 import { SUBJECT_SECTIONS } from '../store/platformStore.js'
@@ -73,11 +74,11 @@ export default function SubjectsPage() {
           }
         />
       ) : (
-        <div className="subject-grid">
+        <Stagger className="subject-grid">
           {results.map((subject) => {
             const counts = countFor(subject)
             return (
-              <article className={`subject-card subject-card--${subject.accent}`} key={subject.id}>
+              <article className={`subject-card subject-card--${subject.accent}`} key={subject.id} data-pointer-card>
                 <div className="subject-card__head">
                   <span className="subject-card__mark">
                     <Icon name={subject.icon} size={24} />
@@ -121,7 +122,7 @@ export default function SubjectsPage() {
               </article>
             )
           })}
-        </div>
+        </Stagger>
       )}
     </>
   )

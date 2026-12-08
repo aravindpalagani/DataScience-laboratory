@@ -3,8 +3,10 @@ import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-do
 
 import ContextBar from './components/ContextBar.jsx'
 import EditToolbar from './components/dev/EditToolbar.jsx'
+import ScrollProgress from './components/ScrollProgress.jsx'
 import ScrollToTop from './components/ScrollToTop.jsx'
 import SiteHeader from './components/SiteHeader.jsx'
+import { usePointerEffects } from './hooks/usePointerEffects.js'
 import { ContentProvider, useContent } from './store/ContentContext.jsx'
 import { ToastProvider } from './store/toast.jsx'
 
@@ -52,6 +54,26 @@ function Shell() {
   const location = useLocation()
   const mainRef = useRef(null)
 
+  usePointerEffects()
+
+  /*
+   * Ambient hero animations are pure CSS, but a hidden tab should not keep
+   * compositing them. Toggling a class on the root avoids React state and any
+   * component re-render; the cleanup restores the class if the shell unmounts.
+   */
+  useEffect(() => {
+    const root = document.documentElement
+    const sync = () => root.classList.toggle('is-page-hidden', document.hidden)
+
+    sync()
+    document.addEventListener('visibilitychange', sync)
+
+    return () => {
+      document.removeEventListener('visibilitychange', sync)
+      root.classList.remove('is-page-hidden')
+    }
+  }, [])
+
   /*
    * Route changes move focus to the main region. Without this, a keyboard or
    * screen-reader user is left wherever the previous page happened to leave
@@ -67,6 +89,7 @@ function Shell() {
         Skip to main content
       </a>
 
+      <ScrollProgress />
       <SiteHeader />
       <ContextBar />
       <ScrollToTop />

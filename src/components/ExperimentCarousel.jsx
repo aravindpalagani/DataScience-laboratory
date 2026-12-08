@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import ExperimentCard from './ExperimentCard.jsx'
 import Icon from './Icon.jsx'
+import { useScrollReveal } from '../hooks/useScrollReveal.js'
 
 /**
  * Horizontal experiment carousel.
@@ -26,6 +27,7 @@ import Icon from './Icon.jsx'
  * duplicated and the page keeps the original single `#experiments` section.
  */
 export default function ExperimentCarousel({ experiments, terms = [], isAdded }) {
+  const revealRef = useScrollReveal({ mode: 'self' })
   const trackRef = useRef(null)
   const [currentIndex, setCurrentIndex] = useState(1)
   const [canScrollBack, setCanScrollBack] = useState(false)
@@ -172,7 +174,7 @@ export default function ExperimentCarousel({ experiments, terms = [], isAdded })
   if (experiments.length === 0) return null
 
   return (
-    <div className="exp-carousel">
+    <div className="exp-carousel" ref={revealRef}>
       <div
         className="exp-carousel__track"
         ref={trackRef}

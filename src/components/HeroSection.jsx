@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import AnimatedCounter from './AnimatedCounter.jsx'
 import Icon from './Icon.jsx'
 import StudentIdCard from './StudentIdCard.jsx'
 
@@ -37,13 +38,13 @@ export default function HeroSection({
           </p>
 
           <div className="hero__actions">
-            <Link className="btn btn--primary" to="/subjects">
+            <Link className="btn btn--primary" to="/subjects" data-magnetic>
               <span className="btn__plus" aria-hidden="true">
                 <Icon name="grid" size={16} strokeWidth={1.9} />
               </span>
               Explore subjects
             </Link>
-            <Link className="btn btn--ghost" to="/skill-learn">
+            <Link className="btn btn--ghost" to="/skill-learn" data-magnetic>
               Browse Skill Learn
               <Icon name="arrowRight" size={15} />
             </Link>
@@ -51,19 +52,19 @@ export default function HeroSection({
 
           <div className="hero__stats">
             <span className="hero__stat">
-              <span className="hero__stat__value">{subjectCount}</span>
+              <AnimatedCounter className="hero__stat__value" value={subjectCount} />
               <span className="hero__stat__label">subjects</span>
             </span>
             <span className="hero__stat">
-              <span className="hero__stat__value">{experimentCount}</span>
+              <AnimatedCounter className="hero__stat__value" value={experimentCount} />
               <span className="hero__stat__label">experiments</span>
             </span>
             <span className="hero__stat">
-              <span className="hero__stat__value">{projectCount}</span>
+              <AnimatedCounter className="hero__stat__value" value={projectCount} />
               <span className="hero__stat__label">projects</span>
             </span>
             <span className="hero__stat">
-              <span className="hero__stat__value">{hackathonCount}</span>
+              <AnimatedCounter className="hero__stat__value" value={hackathonCount} />
               <span className="hero__stat__label">live events</span>
             </span>
           </div>

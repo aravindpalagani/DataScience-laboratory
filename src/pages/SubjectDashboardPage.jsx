@@ -1,7 +1,9 @@
 import { Link, Navigate, useParams } from 'react-router-dom'
 
+import AnimatedCounter from '../components/AnimatedCounter.jsx'
 import EmptyState from '../components/EmptyState.jsx'
 import Icon from '../components/Icon.jsx'
+import Stagger from '../components/Stagger.jsx'
 import { useContent } from '../store/ContentContext.jsx'
 import { SUBJECT_SECTIONS } from '../store/platformStore.js'
 
@@ -88,15 +90,21 @@ export default function SubjectDashboardPage() {
           <dl className="subject-hero__facts">
             <div>
               <dt>Experiments</dt>
-              <dd>{counts.experiments}</dd>
+              <dd>
+                <AnimatedCounter value={counts.experiments} />
+              </dd>
             </div>
             <div>
               <dt>Modules</dt>
-              <dd>{counts.modules}</dd>
+              <dd>
+                <AnimatedCounter value={counts.modules} />
+              </dd>
             </div>
             <div>
               <dt>Projects</dt>
-              <dd>{counts.projects}</dd>
+              <dd>
+                <AnimatedCounter value={counts.projects} />
+              </dd>
             </div>
           </dl>
         </aside>
@@ -112,7 +120,7 @@ export default function SubjectDashboardPage() {
           </div>
         </div>
 
-        <div className="subject-section-grid">
+        <Stagger className="subject-section-grid">
           {SUBJECT_SECTIONS.map((section) => {
             const count = countFor(section.id)
             const empty = count === 0
@@ -140,7 +148,7 @@ export default function SubjectDashboardPage() {
               </Link>
             )
           })}
-        </div>
+        </Stagger>
       </section>
 
       {!hasAnyContent && (

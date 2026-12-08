@@ -4,6 +4,8 @@ import { Link } from 'react-router-dom'
 import ContentToolbar from '../components/ContentToolbar.jsx'
 import EmptyState from '../components/EmptyState.jsx'
 import Icon from '../components/Icon.jsx'
+import Stagger from '../components/Stagger.jsx'
+import { useTabIndicator } from '../hooks/useTabIndicator.js'
 import { useContent } from '../store/ContentContext.jsx'
 import { formatDateRange, matchesQuery, relativeDeadline } from '../lib/platform.js'
 import { HACKATHON_PHASES } from '../store/platformStore.js'
@@ -19,6 +21,7 @@ export default function HackathonPage() {
   const { publishedHackathons, canEdit } = useContent()
   const [phase, setPhase] = useState('all')
   const [query, setQuery] = useState('')
+  const [tabsRef, tabIndicatorRef] = useTabIndicator(phase)
 
   const source = publishedHackathons
 
@@ -72,7 +75,8 @@ export default function HackathonPage() {
         )}
       </div>
 
-      <div className="phase-tabs" role="tablist" aria-label="Hackathon status">
+      <div className="phase-tabs" role="tablist" aria-label="Hackathon status" ref={tabsRef}>
+        <span className="tab-indicator tab-indicator--phase" aria-hidden="true" ref={tabIndicatorRef} />
         <button
           type="button"
           role="tab"
@@ -142,9 +146,9 @@ export default function HackathonPage() {
           }
         />
       ) : (
-        <div className="hackathon-grid">
+        <Stagger className="hackathon-grid">
           {results.map((event) => (
-            <article className="hackathon-card" key={event.id}>
+            <article className="hackathon-card" key={event.id} data-pointer-card>
               <Link className="hackathon-card__media" to={`/hackathon/${event.id}`} tabIndex={-1} aria-hidden="true">
                 {event.banner ? (
                   <img src={event.banner} alt="" loading="lazy" decoding="async" />
@@ -186,7 +190,7 @@ export default function HackathonPage() {
               </div>
             </article>
           ))}
-        </div>
+        </Stagger>
       )}
     </>
   )

@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import ContentToolbar from './ContentToolbar.jsx'
 import EmptyState from './EmptyState.jsx'
 import Icon from './Icon.jsx'
+import Stagger from './Stagger.jsx'
 import { matchesQuery } from '../lib/platform.js'
 import { useContent } from '../store/ContentContext.jsx'
 
@@ -132,30 +133,30 @@ export default function SubjectSectionEntries({ subject, section }) {
 function EntryGrid({ sectionId, entries, fallbackIcon }) {
   if (sectionId === 'tools') {
     return (
-      <div className="module-grid">
+      <Stagger className="module-grid">
         {entries.map((entry) => (
           <ToolCard key={entry.id} entry={entry} fallbackIcon={fallbackIcon} />
         ))}
-      </div>
+      </Stagger>
     )
   }
 
   if (sectionId === 'resources') {
     return (
-      <div className="resources-grid">
+      <Stagger className="resources-grid">
         {entries.map((entry) => (
           <ResourceCard key={entry.id} entry={entry} fallbackIcon={fallbackIcon} />
         ))}
-      </div>
+      </Stagger>
     )
   }
 
   return (
-    <div className="lab-grid">
+    <Stagger className="lab-grid">
       {entries.map((entry) => (
         <LabCard key={entry.id} entry={entry} fallbackIcon={fallbackIcon} />
       ))}
-    </div>
+    </Stagger>
   )
 }
 

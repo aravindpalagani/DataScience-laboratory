@@ -7,6 +7,7 @@ import { moduleFilePath, modulePath } from '../components/ContextBar.jsx'
 import { classifyModuleFile, formatBytes } from '../lib/moduleFiles.js'
 import Icon from '../components/Icon.jsx'
 import RoutePending from '../components/RoutePending.jsx'
+import Stagger from '../components/Stagger.jsx'
 
 /**
  * The Modules page.
@@ -207,7 +208,7 @@ export default function ModulesPage({ subject = null }) {
           </div>
         )
       ) : (
-        <div className="module-grid">
+        <Stagger className="module-grid">
           {modules.map((module) => (
             <article className="card card--pad module" key={module.id}>
               <div className="card__head">
@@ -307,7 +308,7 @@ export default function ModulesPage({ subject = null }) {
               )}
             </article>
           ))}
-        </div>
+        </Stagger>
       )}
     </>
   )

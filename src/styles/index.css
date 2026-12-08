@@ -22,3 +22,10 @@
 @import './dev.css';
 /* The multi-subject platform layer: navigation, portals and Developer Mode. */
 @import './platform.css';
+/*
+ * Interaction polish: press feedback, card elevation, copy confirmation, toast
+ * exit and tab transitions. Imported last so it can refine a component without
+ * the component's own stylesheet needing to know about it. It adds no layout,
+ * colour or typography rules.
+ */
+@import './motion.css';

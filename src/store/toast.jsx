@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from '../components/Icon.jsx'
+import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion.js'
 
 /**
  * Save feedback.
@@ -14,13 +15,55 @@ const ToastContext = createContext(null)
 
 const DURATION = { success: 3000, info: 4000, error: null }
 
+/*
+ * How long the exit keyframe in motion.css runs for. Kept in one place so the
+ * two never drift apart: the node is removed only after the animation ends.
+ */
+const EXIT_MS = 180
+
 export function ToastProvider({ children }) {
   const [toasts, setToasts] = useState([])
   const nextId = useRef(1)
+  const dismissTimers = useRef(new Map())
+  const reducedMotion = usePrefersReducedMotion()
 
-  const dismiss = useCallback((id) => {
-    setToasts((current) => current.filter((toast) => toast.id !== id))
-  }, [])
+  /* A provider that unmounts mid-exit must not leave timers behind. */
+  useEffect(
+    () => () => {
+      dismissTimers.current.forEach((timer) => window.clearTimeout(timer))
+      dismissTimers.current.clear()
+    },
+    [],
+  )
+
+  const dismiss = useCallback(
+    (id) => {
+      /*
+       * Mark first, remove after the exit frame. The message stays in the DOM
+       * for those 180ms, so its announcement is still complete, and the list
+       * does not jump while the node is fading. Reducing motion removes it at
+       * once, because the movement is the only thing the delay buys.
+       */
+      setToasts((current) =>
+        current.map((toast) => (toast.id === id ? { ...toast, leaving: true } : toast)),
+      )
+
+      if (dismissTimers.current.has(id)) return
+
+      const remove = () => {
+        dismissTimers.current.delete(id)
+        setToasts((current) => current.filter((toast) => toast.id !== id))
+      }
+
+      if (reducedMotion) {
+        remove()
+        return
+      }
+
+      dismissTimers.current.set(id, window.setTimeout(remove, EXIT_MS))
+    },
+    [reducedMotion],
+  )
 
   const notify = useCallback(
     (type, message) => {
@@ -54,7 +97,7 @@ export function ToastProvider({ children }) {
           {toasts.map((toast) => (
             <div
               key={toast.id}
-              className={`toast toast--${toast.type}`}
+              className={`toast toast--${toast.type}${toast.leaving ? ' toast--leaving' : ''}`}
               /* Errors interrupt; everything else is announced politely. */
               role={toast.type === 'error' ? 'alert' : 'status'}
               aria-live={toast.type === 'error' ? 'assertive' : 'polite'}

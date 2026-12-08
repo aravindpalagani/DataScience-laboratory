@@ -1,0 +1,564 @@
+/* ==========================================================================
+   Motion layer - Phase 0 / Phase 1 / Phase 2
+
+   Additive interaction polish only. Nothing here changes layout, colour,
+   typography, spacing or content: the rules below add transforms, shadows,
+   transition timing and scroll reveals to surfaces that already exist.
+
+   This file is imported last, after dev.css and platform.css, so a single
+   declaration here can refine a button, a toast and a Developer Mode tab without
+   raising specificity or repeating selectors in the files that own them. The
+   rules stay scoped to the exact classes involved.
+
+   Every transform is paired with a prefers-reduced-motion override at the end.
+   The global block in base.css already shortens animation and transition
+   durations, but an instant hover lift is still a movement, so the lift itself
+   is removed for visitors who ask for less motion.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   Press feedback
+   --------------------------------------------------------------------------
+   The main .btn already has hover and active states. These are the controls
+   that had a hover state but no press state yet. The scale is deliberately
+   small: it should read as weight under the finger, not as a bounce.
+   -------------------------------------------------------------------------- */
+
+.theme-toggle,
+.code__copy {
+  transition:
+    background-color var(--dur-2) var(--ease-out),
+    color var(--dur-2) var(--ease-out),
+    border-color var(--dur-2) var(--ease-out),
+    transform var(--dur-1) var(--ease-out);
+}
+
+.theme-toggle:active,
+.code__copy:active:not(:disabled),
+.phase-tab:active,
+.admin-tab:active {
+  transform: scale(0.94);
+  transition-duration: 60ms;
+}
+
+/* --------------------------------------------------------------------------
+   Cards
+   --------------------------------------------------------------------------
+   Some card families already lift on hover (.exp-card, .card--hover,
+   .project-tile, .subject-section-card). These five had no hover elevation of
+   their own, so the refinement is kept to 2px and the existing shadow scale.
+   Border colours are intentionally not touched: .subject-card carries its
+   accent on border-top, and overriding border-color here would erase it.
+   -------------------------------------------------------------------------- */
+
+@media (hover: hover) and (pointer: fine) {
+  .home-subject,
+  .subject-card,
+  .hackathon-card,
+  .path-card,
+  .career-card {
+    transition:
+      transform var(--dur-2) var(--ease-out),
+      box-shadow var(--dur-3) var(--ease-out);
+  }
+
+  .home-subject:hover,
+  .subject-card:hover,
+  .hackathon-card:hover,
+  .path-card:hover,
+  .career-card:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-md);
+  }
+
+  /*
+   * Project thumbnails zoom inside their own overflow-hidden frame, exactly as
+   * the experiment cards already do. The hackathon media is left alone because
+   * its image is not clipped by the media block, only by the card, so a zoom
+   * there could reach the text below it.
+   */
+  .project-tile__media img {
+    transition: transform var(--dur-4) var(--ease-out);
+  }
+
+  .project-tile:hover .project-tile__media img {
+    transform: scale(1.035);
+  }
+
+  /* Whole-card links sink slightly on press, matching the existing lift. */
+  .exp-card:active,
+  .project-tile:active,
+  .subject-section-card:active,
+  .home-event:active,
+  .home-career:active,
+  .home-skill:active {
+    transform: translateY(-1px) scale(0.995);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Copy buttons
+   --------------------------------------------------------------------------
+   useCopyToClipboard already adds .is-done for two seconds and swaps the icon
+   to a check. These keyframes only give that existing state change a shape.
+   The clipboard logic itself is untouched.
+   -------------------------------------------------------------------------- */
+
+.code__copy.is-done {
+  animation: motion-copy-ok var(--dur-3) var(--ease-spring);
+}
+
+.code__copy.is-done svg {
+  animation: motion-check-pop var(--dur-3) var(--ease-spring);
+}
+
+@keyframes motion-copy-ok {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.06);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes motion-check-pop {
+  0% {
+    transform: scale(0.6) rotate(-12deg);
+    opacity: 0.4;
+  }
+  60% {
+    transform: scale(1.12) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Toasts
+   --------------------------------------------------------------------------
+   The entrance keyframe in dev.css is preserved. The exit is a short fade that
+   ToastProvider applies as .toast--leaving before removing the node, so a
+   toast no longer vanishes between frames.
+   -------------------------------------------------------------------------- */
+
+.toast--leaving {
+  animation: motion-toast-out 180ms var(--ease-in-out) forwards;
+}
+
+.toast__icon svg {
+  animation: motion-toast-icon var(--dur-3) var(--ease-spring);
+}
+
+@keyframes motion-toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
+@keyframes motion-toast-icon {
+  0% {
+    transform: scale(0.7);
+    opacity: 0.5;
+  }
+  60% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Tabs and segmented controls
+   --------------------------------------------------------------------------
+   Hackathon phase tabs and Developer Mode tabs swap background, colour and
+   border between states. These transitions make the swap land instead of
+   cutting. ARIA state and keyboard handling are unchanged.
+   -------------------------------------------------------------------------- */
+
+.phase-tab,
+.admin-tab {
+  transition:
+    background-color var(--dur-2) var(--ease-out),
+    color var(--dur-2) var(--ease-out),
+    border-color var(--dur-2) var(--ease-out),
+    transform var(--dur-1) var(--ease-out);
+}
+
+.phase-tab__count,
+.admin-tab__count {
+  transition:
+    background-color var(--dur-2) var(--ease-out),
+    color var(--dur-2) var(--ease-out);
+}
+
+/* --------------------------------------------------------------------------
+   Scroll reveal - Phase 2
+   --------------------------------------------------------------------------
+   useScrollReveal adds .scroll-reveal to an existing element and .is-revealed
+   when it enters the viewport. This is an animation rather than a transition on
+   purpose: the cards already own their transition declarations for Phase 1
+   hover lift, and an animation composes with those instead of replacing them.
+
+   translate is used rather than transform for the same reason. It is an
+   independent property, so a revealing card can still lift 2px on hover without
+   the two writing to the same channel.
+
+   The base state is hidden, but it only exists after JavaScript has added the
+   class. Without JavaScript or IntersectionObserver no class is added and every
+   element stays visible.
+   -------------------------------------------------------------------------- */
+
+.scroll-reveal {
+  opacity: 0;
+  translate: 0 20px;
+}
+
+.scroll-reveal--above {
+  translate: 0 -20px;
+}
+
+.scroll-reveal.is-revealed {
+  animation: scroll-reveal-below 560ms var(--ease-out) var(--reveal-delay, 0ms) both;
+}
+
+.scroll-reveal--above.is-revealed {
+  animation-name: scroll-reveal-above;
+}
+
+/* Expired career cards are intentionally muted; keep that after revealing. */
+.scroll-reveal.career-card--expired {
+  --reveal-final-opacity: 0.72;
+}
+
+@keyframes scroll-reveal-below {
+  from {
+    opacity: 0;
+    translate: 0 20px;
+  }
+  to {
+    opacity: var(--reveal-final-opacity, 1);
+    translate: 0 0;
+  }
+}
+
+@keyframes scroll-reveal-above {
+  from {
+    opacity: 0;
+    translate: 0 -20px;
+  }
+  to {
+    opacity: var(--reveal-final-opacity, 1);
+    translate: 0 0;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Scroll progress - Phase 3
+   --------------------------------------------------------------------------
+   A two-pixel line pinned to the top edge. It is fixed, has no height in flow
+   and never participates in layout, so the header and page spacing are
+   untouched. ScrollProgress writes a single scaleX transform per frame.
+   -------------------------------------------------------------------------- */
+
+.scroll-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--mbu-red-600);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  pointer-events: none;
+  z-index: calc(var(--z-sticky) + 1);
+  will-change: transform;
+}
+
+/* --------------------------------------------------------------------------
+   Animated tab indicator - Phase 3
+   --------------------------------------------------------------------------
+   useTabIndicator measures the tab that already carries aria-selected="true"
+   or .is-active and moves one span behind it. The tab's own colours are moved
+   onto the indicator so the appearance is unchanged; only the position now
+   animates. Buttons stay above the indicator and keep their own ARIA state,
+   keyboard handling and click behaviour.
+   -------------------------------------------------------------------------- */
+
+.phase-tabs,
+.admin-section-tabs {
+  position: relative;
+}
+
+.tab-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: var(--r-pill);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 0;
+  transition:
+    transform 260ms var(--ease-out),
+    width 260ms var(--ease-out),
+    height 260ms var(--ease-out),
+    opacity 160ms linear;
+}
+
+.tab-indicator--phase {
+  background: var(--navy-800);
+}
+
+.tab-indicator--section {
+  background: var(--mbu-red-050);
+  border: 1px solid var(--mbu-red-100);
+}
+
+.phase-tabs > .phase-tab,
+.admin-section-tabs > .admin-section-tab {
+  position: relative;
+  z-index: 1;
+}
+
+/* The active tab keeps its text colour; the moving fill is the indicator. */
+.phase-tab.is-active {
+  background: transparent;
+}
+
+.admin-section-tab.is-active {
+  background: transparent;
+  border-color: transparent;
+}
+
+/* --------------------------------------------------------------------------
+   Pointer cards and magnetic CTAs - Phase 4
+   --------------------------------------------------------------------------
+   usePointerEffects writes only two things: a small axis-angle rotation for the
+   card and a short translate for a magnetic button. Both are independent
+   transform properties, so Phase 1 hover transforms and Phase 2 reveal translate
+   keep working untouched.
+
+   Perspective lives on the existing grids, never on the card itself, so the
+   rotation reads as depth without scaling or distorting the card content.
+   -------------------------------------------------------------------------- */
+
+@media (hover: hover) and (pointer: fine) {
+  .home-subject-grid,
+  .platform-grid,
+  .home-event-list,
+  .home-skill-grid,
+  .home-career-list,
+  .subject-grid,
+  .project-gallery,
+  .hackathon-grid,
+  .path-grid,
+  .career-grid {
+    perspective: 1000px;
+  }
+}
+
+[data-pointer-card] {
+  position: relative;
+}
+
+/* The spotlight is a clipped pseudo-element, never a page-level effect. */
+[data-pointer-card]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    circle 240px at var(--spot-x, 50%) var(--spot-y, 50%),
+    rgba(255, 255, 255, 0.16),
+    rgba(255, 255, 255, 0) 70%
+  );
+  transition: opacity var(--dur-2) var(--ease-out);
+}
+
+[data-pointer-card].is-pointer-active::after {
+  opacity: 1;
+}
+
+/* --------------------------------------------------------------------------
+   Ambient hero - Phase 5
+   --------------------------------------------------------------------------
+   Two very soft radial washes sit behind the existing hero content. They are
+   pseudo-elements of .hero--platform, so no markup, spacing or sizing changes:
+   the hero box, its children and the student card are untouched.
+
+   isolation keeps a negative z-index pseudo above the page canvas but behind
+   every in-flow child, so text, buttons, statistics and the ID card always
+   paint on top. Only transform and opacity animate - no blur filters, no
+   layout work, no particles. The movement is a few percent over ~30 seconds.
+
+   The effect only exists on wide screens with a fine pointer. Touch, small
+   screens and reduced motion get no ambient layer at all.
+   -------------------------------------------------------------------------- */
+
+@media (hover: hover) and (pointer: fine) and (min-width: 1024px) {
+  .hero--platform {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .hero--platform::before,
+  .hero--platform::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+  }
+
+  .hero--platform::before {
+    background:
+      radial-gradient(38% 48% at 24% 36%, rgba(209, 26, 34, 0.07), transparent 72%),
+      radial-gradient(34% 44% at 74% 62%, rgba(255, 205, 13, 0.09), transparent 74%);
+    animation: hero-ambient-drift 28s var(--ease-in-out) infinite alternate;
+  }
+
+  .hero--platform::after {
+    background: radial-gradient(32% 42% at 62% 32%, rgba(22, 48, 79, 0.05), transparent 70%);
+    animation: hero-ambient-drift-reverse 36s var(--ease-in-out) infinite alternate;
+  }
+}
+
+/* Dark surfaces need a touch more tint to read at the same subtlety. */
+[data-theme='dark'] .hero--platform::before {
+  background:
+    radial-gradient(38% 48% at 24% 36%, rgba(209, 26, 34, 0.12), transparent 72%),
+    radial-gradient(34% 44% at 74% 62%, rgba(255, 205, 13, 0.08), transparent 74%);
+}
+
+[data-theme='dark'] .hero--platform::after {
+  background: radial-gradient(32% 42% at 62% 32%, rgba(35, 69, 103, 0.22), transparent 70%);
+}
+
+@keyframes hero-ambient-drift {
+  from {
+    transform: translate3d(-2.4%, 1.4%, 0);
+    opacity: 0.68;
+  }
+  to {
+    transform: translate3d(2.4%, -1.4%, 0);
+    opacity: 1;
+  }
+}
+
+@keyframes hero-ambient-drift-reverse {
+  from {
+    transform: translate3d(2%, -1.2%, 0);
+    opacity: 0.5;
+  }
+  to {
+    transform: translate3d(-2%, 1.2%, 0);
+    opacity: 0.85;
+  }
+}
+
+/* A hidden tab stops compositing the ambient layers without a React re-render. */
+.is-page-hidden .hero--platform::before,
+.is-page-hidden .hero--platform::after {
+  animation-play-state: paused;
+}
+
+/* --------------------------------------------------------------------------
+   Hover consistency
+   --------------------------------------------------------------------------
+   .home-event and .home-career already lift 1px and darken their border on
+   hover. .home-skill is the same kind of whole-card link but had no hover
+   feedback, so it now matches them. The :not(:active) guard keeps the existing
+   Phase 1 press feedback intact.
+   -------------------------------------------------------------------------- */
+
+@media (hover: hover) and (pointer: fine) {
+  .home-skill {
+    transition:
+      border-color var(--dur-1) var(--ease-out),
+      transform var(--dur-1) var(--ease-out);
+  }
+
+  .home-skill:hover:not(:active) {
+    border-color: var(--line-strong);
+    transform: translateY(-1px);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Reduced motion
+   --------------------------------------------------------------------------
+   Remove the movement, keep the state change. The check still appears, the
+   toast still leaves, the tabs still change colour - just without travel.
+   -------------------------------------------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-toggle:active,
+  .code__copy:active:not(:disabled),
+  .phase-tab:active,
+  .admin-tab:active,
+  .exp-card:active,
+  .project-tile:active,
+  .subject-section-card:active,
+  .home-event:active,
+  .home-career:active,
+  .home-skill:active,
+  .home-event:hover,
+  .home-career:hover,
+  .home-skill:hover,
+  .home-skill:hover:not(:active),
+  .home-subject:hover,
+  .subject-card:hover,
+  .hackathon-card:hover,
+  .path-card:hover,
+  .career-card:hover {
+    transform: none;
+  }
+
+  .project-tile:hover .project-tile__media img {
+    transform: none;
+  }
+
+  .code__copy.is-done,
+  .code__copy.is-done svg,
+  .toast__icon svg,
+  .toast--leaving {
+    animation: none;
+  }
+
+  .scroll-reveal,
+  .scroll-reveal--above {
+    opacity: 1;
+    translate: none;
+    animation: none;
+  }
+
+  .scroll-progress {
+    display: none;
+  }
+
+  .tab-indicator {
+    transition: none;
+  }
+
+  [data-pointer-card]::after {
+    display: none;
+  }
+
+  .hero--platform::before,
+  .hero--platform::after {
+    content: none;
+    animation: none;
+  }
+}

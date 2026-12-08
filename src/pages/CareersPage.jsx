@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import ContentToolbar from '../components/ContentToolbar.jsx'
 import EmptyState from '../components/EmptyState.jsx'
 import Icon from '../components/Icon.jsx'
+import Stagger from '../components/Stagger.jsx'
 import { useContent } from '../store/ContentContext.jsx'
 import { formatDate, matchesQuery, relativeDeadline } from '../lib/platform.js'
 import { CAREER_TYPES, WORK_MODES, isCareerExpired } from '../store/platformStore.js'
@@ -141,13 +142,14 @@ export default function CareersPage() {
           }
         />
       ) : (
-        <div className="career-grid">
+        <Stagger className="career-grid">
           {results.map((career) => {
             const expired = isCareerExpired(career)
             return (
               <article
                 className={`career-card${expired ? ' career-card--expired' : ''}`}
                 key={career.id}
+                data-pointer-card
               >
                 <div className="career-card__head">
                   <span className="career-card__company">{career.company}</span>
@@ -201,7 +203,7 @@ export default function CareersPage() {
               </article>
             )
           })}
-        </div>
+        </Stagger>
       )}
     </>
   )
